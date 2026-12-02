@@ -185,7 +185,7 @@ $$;
 -- =========================================================================
 CREATE OR REPLACE FUNCTION public.arena_get_server_time()
 RETURNS TIMESTAMPTZ
-LANGUAGE plpgsql
+LANGUAGE SQL
 STABLE
 SET search_path = public, pg_temp
 AS $$
