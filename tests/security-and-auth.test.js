@@ -36,64 +36,30 @@ test('removeAdminIp dùng itemIndex/deviceCode và bảo vệ Master cùng IP', 
   assert.equal(entries[1].ip, entries[0].ip); assert.notEqual(entries[1].deviceCode, entries[0].deviceCode);
 });
 
-test('khóa Master cập nhật đúng thiết bị khi nhiều Admin dùng chung IP', async () => {
-  const window = {};
-  const sessionStorage = { getItem: (key) => (key === 'quiz_admin_session_token' ? 'test-admin-token' : null) };
-  runInNewContext(accessSource, { window, sessionStorage });
-  const ip = '192.0.2.10';
-  const otherAdmin = { ip, deviceCode: 'QM-PEER01', token: 'PEER01' };
-  const oldMaster = { ip, deviceCode: 'QM-MASTER1', isMaster: true };
-  const writes = [];
-  const toggle = { checked: false };
-  const classes = new Set(['button-primary']);
-  const attrs = {};
-  const saveBtn = {
-    innerHTML: '',
-    disabled: false,
-    classList: { add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c) },
-    setAttribute: (k, v) => { attrs[k] = v; }
-  };
-  const state = {
-    deviceCode: 'QM-MASTER2',
-    clientIp: ip,
-    adminConfig: { masterIp: ip, masterDeviceCode: oldMaster.deviceCode, allowedIps: [otherAdmin, oldMaster] },
-    aiIps: [],
-    tokens: [],
-    client: {
-      rpc: async (fn, params) => {
-        if (fn === 'admin_manage_config' && params?.p_action === 'set') {
-          writes.push(JSON.parse(params.p_payload.score_summary));
-        }
-        return { data: null, error: null };
-      },
-      from: () => ({
-        upsert: async (row) => { writes.push(JSON.parse(row.score_summary)); return {}; }
-      })
-    }
-  };
-  const access = window.AdminAccess.configure({
-    state,
-    $: id => (id === 'master-device-lock-toggle' ? toggle : id === 'save-master-ip' ? saveBtn : null),
-    SYSTEM: { admin: 'config' },
-    notify() {}
-  });
+test('admin.html bỏ nút Khóa Master và app.js chỉ nhận diện Admin theo mã máy', () => {
+  const adminHtml = fs.readFileSync(path.join(root, 'admin.html'), 'utf8');
+  const appSource = fs.readFileSync(path.join(root, 'assets', 'js', 'app.js'), 'utf8');
+  assert.equal(adminHtml.includes('id="save-master-ip"'), false);
 
-  await access.toggleMasterIpLock(true);
-  assert.equal(state.adminConfig.allowedIps[0], otherAdmin);
-  assert.equal(writes[0].allowedIps[1].deviceCode, state.deviceCode);
-  assert.equal(writes[0].masterDeviceCode, state.deviceCode);
-  assert.equal(toggle.checked, true);
-  assert.equal(attrs['aria-pressed'], 'true');
-  assert.match(saveBtn.innerHTML, /Mở khóa Master/);
-  assert.equal(saveBtn.disabled, false);
-
-  await access.toggleMasterIpLock(false);
-  assert.equal(writes[1].masterDeviceCode, '');
-  assert.equal(state.adminConfig.masterDeviceCode, '');
-  assert.equal(toggle.checked, false);
-  assert.equal(attrs['aria-pressed'], 'false');
-  assert.match(saveBtn.innerHTML, /Khóa Master vào máy này/);
-  assert.equal(saveBtn.disabled, false);
+  const methodStart = appSource.indexOf('    hasAdminIpAccess() {');
+  const methodEnd = appSource.indexOf('    async syncAdminIpsConfig()', methodStart);
+  assert.ok(methodStart >= 0 && methodEnd > methodStart, 'thiếu hasAdminIpAccess trong app.js');
+  const fnBody = appSource.slice(methodStart, methodEnd);
+  const ctx = {
+    localStorage: { getItem: () => '' },
+    hasTokenRole: () => false,
+    getOrCreateDeviceMachineCode: () => 'QM-OTHER9',
+    deviceMachineCode: 'QM-OTHER9',
+    clientIp: '14.164.221.205',
+    masterAdminIp: '14.164.221.205',
+    allowedAdminIps: ['14.164.221.205'],
+    adminConfigAllowed: [{ ip: '14.164.221.205', deviceCode: 'QM-ADMIN1', token: '14.164.221.205-QM-ADMIN1' }]
+  };
+  const hasAdminIpAccess = new Function('localStorage', `return function ${fnBody.trim()}`)(ctx.localStorage).bind(ctx);
+  assert.equal(hasAdminIpAccess(), false);
+  ctx.getOrCreateDeviceMachineCode = () => 'QM-ADMIN1';
+  ctx.deviceMachineCode = 'QM-ADMIN1';
+  assert.equal(hasAdminIpAccess(), true);
 });
 
 test('các RPC Arena yêu cầu token phiên và dùng IS DISTINCT FROM', () => {

@@ -1306,9 +1306,10 @@ class QuizApp {
                 if (!matched && this.userToken) {
                     matched = await window.dbService.verifyAccessToken(this.userToken, this.clientIp);
                 }
-                // Ưu tiên số 4: Dự phòng theo IP của thiết bị hiện tại (cho các cấp quyền chỉ dùng IP)
+                // Ưu tiên số 4: Dự phòng theo IP của thiết bị hiện tại (chỉ áp dụng cho quyền học sinh/AI, không tự cấp quyền Admin theo IP)
                 if (!matched && this.clientIp && !this.clientIp.startsWith('Đang') && this.clientIp !== 'Chưa xác định') {
-                    matched = await window.dbService.verifyAccessToken('', this.clientIp);
+                    const ipMatched = await window.dbService.verifyAccessToken('', this.clientIp);
+                    if (ipMatched && ipMatched.role !== 'admin') matched = ipMatched;
                 }
             }
             }
@@ -2620,7 +2621,6 @@ class QuizApp {
         }
 
         const myDeviceCode = String(this.getOrCreateDeviceMachineCode?.() || this.deviceMachineCode || '').trim().toUpperCase();
-        const masterDeviceCode = String(this.masterAdminDeviceCode || '').trim().toUpperCase();
         const rawAllowedList = Array.isArray(this.adminConfigAllowed) ? this.adminConfigAllowed : [];
         const matchesMyDevice = (item) => {
             if (!myDeviceCode || !item) return false;
@@ -2633,21 +2633,8 @@ class QuizApp {
             const itemTok = String(item.token || '').trim().toUpperCase();
             return itemDev === myDeviceCode || itemRaw === myDeviceCode || itemTok === myDeviceCode || itemTok.endsWith('-' + myDeviceCode);
         };
-        // Khi Admin đã khóa quyền theo Mã máy Master -> chỉ đúng mã máy đã cấp mới lên Admin (điện thoại chung WiFi sẽ là học sinh bình thường)
-        if (masterDeviceCode) {
-            if (!myDeviceCode) return false;
-            return myDeviceCode === masterDeviceCode || rawAllowedList.some(matchesMyDevice);
-        }
-        if (myDeviceCode && rawAllowedList.some(matchesMyDevice)) return true;
-
-        const clientIp = String(this.clientIp || '').trim();
-        const isValidIp = /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}|[0-9a-f:]+)$/i.test(clientIp);
-        if (!isValidIp) return false;
-        const allowedIps = (Array.isArray(this.allowedAdminIps) ? this.allowedAdminIps : [])
-            .map((item) => typeof item === 'string' ? item : item?.ip)
-            .map((ip) => String(ip || '').trim())
-            .filter(Boolean);
-        return allowedIps.includes(clientIp) || (this.masterAdminIp && clientIp === String(this.masterAdminIp).trim());
+        // Chỉ nhận diện quyền Admin theo Mã máy (hoặc Token Admin đã cấp), không cấp quyền theo IP dùng chung.
+        return Boolean(myDeviceCode && rawAllowedList.some(matchesMyDevice));
     }
 
     async syncAdminIpsConfig() {

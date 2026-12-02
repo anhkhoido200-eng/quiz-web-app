@@ -1543,43 +1543,22 @@ window.AdminAccess.configure = function (context) {
         const myDeviceCode = String(state.deviceCode || localStorage.getItem('quiz_device_machine_code') || '').trim().toUpperCase();
         const masterDev = String(state.adminConfig.masterDeviceCode || '').trim().toUpperCase();
         if ($('access-current-device')) $('access-current-device').textContent = myDeviceCode || 'Chưa có';
+        const isDeviceGranted = Boolean(myDeviceCode && allowed.some((item) => {
+            if (!item) return false;
+            if (typeof item === 'string') {
+                const up = item.trim().toUpperCase();
+                return up === myDeviceCode || up.endsWith('-' + myDeviceCode);
+            }
+            const dev = String(item.deviceCode || '').trim().toUpperCase();
+            const raw = String(item.rawCode || '').trim().toUpperCase();
+            const tok = String(item.token || '').trim().toUpperCase();
+            return dev === myDeviceCode || raw === myDeviceCode || tok === myDeviceCode || tok.endsWith('-' + myDeviceCode);
+        }));
         const lockStatusEl = $('access-device-lock-status');
         if (lockStatusEl) {
-            if (masterDev) {
-                const isThisMachine = myDeviceCode && masterDev === myDeviceCode;
-                lockStatusEl.textContent = isThisMachine
-                    ? `Đã khóa quyền Admin vào đúng mã máy này (${masterDev}). Điện thoại hoặc máy khác cùng WiFi sẽ hiển thị như học sinh bình thường.`
-                    : `Quyền Master Admin đang khóa theo mã máy ${masterDev}. Bấm nút bên phải để chuyển sang máy hiện tại (${myDeviceCode}).`;
-            } else {
-                lockStatusEl.textContent = 'Đang nhận diện theo IP mạng (điện thoại chung WiFi sẽ lên Admin). Bấm "Khóa Master vào máy này" để chỉ máy này mới có quyền Admin.';
-            }
-        }
-        const masterToggle = $('master-device-lock-toggle');
-        const masterLabel = $('master-lock-toggle-label');
-        const isLockedHere = Boolean(masterDev && myDeviceCode && masterDev === myDeviceCode);
-        if (masterToggle) masterToggle.checked = isLockedHere;
-        if (masterLabel) {
-            masterLabel.textContent = isLockedHere ? 'Đang khóa vào máy này' : 'Khóa vào máy này';
-            masterLabel.classList.toggle('is-active', isLockedHere);
-        }
-        const saveMasterBtn = $('save-master-ip');
-        if (saveMasterBtn) {
-            if (isLockedHere) {
-                saveMasterBtn.innerHTML = '<i class="fa-solid fa-lock-open"></i> Mở khóa Master';
-                saveMasterBtn.classList.remove('button-primary');
-                saveMasterBtn.classList.add('button-secondary');
-                saveMasterBtn.setAttribute('aria-pressed', 'true');
-            } else if (masterDev) {
-                saveMasterBtn.innerHTML = '<i class="fa-solid fa-lock"></i> Chuyển khóa sang máy này';
-                saveMasterBtn.classList.add('button-primary');
-                saveMasterBtn.classList.remove('button-secondary');
-                saveMasterBtn.setAttribute('aria-pressed', 'false');
-            } else {
-                saveMasterBtn.innerHTML = '<i class="fa-solid fa-lock"></i> Khóa Master vào máy này';
-                saveMasterBtn.classList.add('button-primary');
-                saveMasterBtn.classList.remove('button-secondary');
-                saveMasterBtn.setAttribute('aria-pressed', 'false');
-            }
+            lockStatusEl.textContent = isDeviceGranted
+                ? `Mã máy này (${myDeviceCode}) đã được cấp quyền Admin. Chỉ các mã máy trong danh sách bên dưới mới hiện quyền Admin.`
+                : `Nhận diện quyền Admin theo Mã máy (${myDeviceCode || 'Chưa có'}). Chỉ thiết bị được cấp mã máy trong danh sách bên dưới mới hiện quyền Admin.`;
         }
         $('admin-ip-count') && ($('admin-ip-count').textContent = allowed.length);
         $('admin-ip-list') && ($('admin-ip-list').innerHTML = allowed.map((item, idx) => {
@@ -2124,13 +2103,6 @@ window.AdminAccess.configure = function (context) {
 
     function bindAccessEvents() {
         $('add-admin-ip')?.addEventListener('click', () => addAdminIp().catch((error) => notify(error.message, true)));
-        $('master-device-lock-toggle')?.addEventListener('change', (event) => {
-            toggleMasterIpLock(Boolean(event.target.checked)).catch((error) => {
-                renderAccess();
-                notify(error.message, true);
-            });
-        });
-        $('save-master-ip')?.addEventListener('click', () => toggleMasterIpLock().catch((error) => notify(error.message, true)));
         $('admin-ip-list')?.addEventListener('click', (event) => {
             const button = event.target.closest('[data-remove-admin]');
             if (!button) return;
