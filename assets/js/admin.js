@@ -834,7 +834,22 @@
         return '';
     }
 
-    async function systemRow(id) {
+    async function systemRow(id, tokenOverride = '') {
+        const adminToken = String(
+            tokenOverride
+            || window.dbService?.getAdminSessionToken?.()
+            || sessionStorage.getItem('quiz_admin_session_token')
+            || ''
+        ).trim();
+        if (adminToken) {
+            const { data, error } = await state.client.rpc('admin_manage_config', {
+                p_admin_token: adminToken,
+                p_action: 'get',
+                p_record_id: id
+            });
+            if (error) throw error;
+            return data || null;
+        }
         const { data, error } = await state.client.from('quiz_logins').select('*').eq('id', id).limit(1);
         if (error) {
             throw error;

@@ -361,7 +361,9 @@ window.AdminAccess.configure = function (context) {
         if (!password) return notify('Vui lòng nhập mật khẩu Master.', true);
         const auth = await verifyAdminCredentials({ password });
         if (!auth?.valid || !(auth.token || auth.session_token)) return notify('Mật khẩu Admin không đúng.', true);
-        const row = await systemRow(SYSTEM.admin);
+        const adminToken = auth.token || auth.session_token;
+        storeAdminSession(auth);
+        const row = await systemRow(SYSTEM.admin, adminToken);
         const config = JSON.parse(row?.score_summary || '{}');
         if (!hasAdminConfig(config)) {
             if (!state.clientIp) state.clientIp = await getClientIp();
@@ -369,19 +371,14 @@ window.AdminAccess.configure = function (context) {
             const now = new Date().toISOString();
             const payload = { masterIp: state.clientIp, masterDeviceCode: state.deviceCode, allowedIps: [{ ip: state.clientIp, deviceCode: state.deviceCode, name: 'Thiết bị Master', addedAt: now, isMaster: true }] };
             const record = { id: SYSTEM.admin, player_name: '__ADMIN_IPS_CONFIG__', ip_address: 'SYSTEM', device_info: 'PASSWORDLESS_AUTH', status: 'ACTIVE', score_summary: JSON.stringify(payload), last_active: now };
-            const table = state.client.from('quiz_logins');
-            const write = row
-                ? table.update(record).eq('id', SYSTEM.admin)
-                : table.insert(record);
-            if (row) {
-                if (row.score_summary == null) write.is('score_summary', null);
-                else write.eq('score_summary', row.score_summary);
-            }
-            const { data, error } = await write.select('id');
+            const { error } = await state.client.rpc('admin_manage_config', {
+                p_admin_token: adminToken,
+                p_action: 'set',
+                p_record_id: SYSTEM.admin,
+                p_payload: record
+            });
             if (error) throw error;
-            if (!data?.length) throw new Error('Cấu hình Admin vừa thay đổi. Hãy tải lại trang.');
         }
-        storeAdminSession(auth);
         window.location.reload();
     }
     async function unlockAdminWithToken() {
@@ -519,7 +516,8 @@ window.AdminAccess.configure = function (context) {
     }
 
     async function saveTokens() {
-        const { error } = await state.client.from('quiz_logins').upsert({
+        const adminToken = String(window.dbService?.getAdminSessionToken?.() || sessionStorage.getItem('quiz_admin_session_token') || '').trim();
+        const record = {
             id: SYSTEM.tokens,
             player_name: '__ACCESS_TOKENS_CONFIG__',
             ip_address: 'SYSTEM',
@@ -527,8 +525,19 @@ window.AdminAccess.configure = function (context) {
             status: 'ACTIVE',
             score_summary: JSON.stringify(state.tokens),
             last_active: new Date().toISOString()
-        }, { onConflict: 'id' });
-        if (error) throw error;
+        };
+        if (adminToken) {
+            const { error } = await state.client.rpc('admin_manage_config', {
+                p_admin_token: adminToken,
+                p_action: 'set',
+                p_record_id: SYSTEM.tokens,
+                p_payload: record
+            });
+            if (error) throw error;
+        } else {
+            const { error } = await state.client.from('quiz_logins').upsert(record, { onConflict: 'id' });
+            if (error) throw error;
+        }
         renderTokens();
     }
 
