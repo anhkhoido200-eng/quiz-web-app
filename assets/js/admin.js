@@ -1118,9 +1118,19 @@
         };
     }
 
-    /** Fetch all rows from quiz_questions via public_get_quiz_questions RPC. */
+    /** Fetch all rows from quiz_questions via admin_get_quiz_questions (or public fallback). */
     async function fetchAllQuestionRows(selectCols = '*', { orderById = true } = {}) {
-        const { data, error } = await state.client.rpc('public_get_quiz_questions', { p_subject_key: null });
+        const adminToken = getAdminToken();
+        let data;
+        let error;
+        if (adminToken) {
+            ({ data, error } = await state.client.rpc('admin_get_quiz_questions', { p_admin_token: adminToken, p_subject_key: null }));
+            if (error && /admin_get_quiz_questions|PGRST202|does not exist/i.test(String(error.message || '') + String(error.code || ''))) {
+                ({ data, error } = await state.client.rpc('public_get_quiz_questions', { p_subject_key: null }));
+            }
+        } else {
+            ({ data, error } = await state.client.rpc('public_get_quiz_questions', { p_subject_key: null }));
+        }
         if (error) throw error;
         const rows = (Array.isArray(data) ? data : []).map((item) => {
             if (typeof item === 'string') {

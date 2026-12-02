@@ -374,6 +374,47 @@ RETURNS SETOF JSONB LANGUAGE SQL STABLE SECURITY DEFINER SET search_path = publi
 $$;
 GRANT EXECUTE ON FUNCTION public.public_get_quiz_questions(TEXT) TO anon, authenticated;
 
+CREATE OR REPLACE FUNCTION public.admin_get_quiz_questions(
+    p_admin_token TEXT,
+    p_subject_key TEXT DEFAULT NULL
+)
+RETURNS SETOF JSONB
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+    IF NOT public.is_valid_admin_session(p_admin_token) THEN
+        RAISE EXCEPTION 'Không có quyền quản trị';
+    END IF;
+    RETURN QUERY
+    SELECT jsonb_build_object(
+        'id', q.id,
+        'subject_key', q.subject_key,
+        'category', q.category,
+        'q_type', q.q_type,
+        'question', q.question,
+        'options', COALESCE(q.options, '[]'::jsonb),
+        'statements', COALESCE(q.statements, '[]'::jsonb),
+        'image_url', q.image_url,
+        'grade', q.grade,
+        'mode', LOWER(COALESCE(q.mode, 'practice')),
+        'correct', q.correct,
+        'answer', q.answer,
+        'correct_value', q.correct_value,
+        'accepted_values', COALESCE(q.accepted_values, '[]'::jsonb),
+        'explanation', q.explanation,
+        'is_deleted', COALESCE(q.is_deleted, false)
+    )
+    FROM public.quiz_questions q
+    WHERE COALESCE(q.is_deleted, false) = false
+      AND (p_subject_key IS NULL OR TRIM(p_subject_key) = '' OR LOWER(q.subject_key) = LOWER(TRIM(p_subject_key)))
+    ORDER BY q.id;
+END;
+$$;
+GRANT EXECUTE ON FUNCTION public.admin_get_quiz_questions(TEXT, TEXT) TO anon, authenticated;
+
 CREATE OR REPLACE FUNCTION public.admin_upsert_question(
     p_admin_token TEXT,
     p_record JSONB
@@ -718,7 +759,7 @@ CREATE OR REPLACE FUNCTION public.public_verify_access_token(
 )
 RETURNS JSONB
 LANGUAGE plpgsql
-STABLE
+VOLATILE
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
@@ -810,12 +851,20 @@ BEGIN
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.student_heartbeat(p_login_id UUID, p_last_active TIMESTAMPTZ DEFAULT NOW())
+DROP FUNCTION IF EXISTS public.student_heartbeat(UUID, TIMESTAMPTZ);
+CREATE OR REPLACE FUNCTION public.student_heartbeat(
+    p_login_id UUID,
+    p_last_active TIMESTAMPTZ DEFAULT NOW(),
+    p_session_id TEXT DEFAULT NULL
+)
 RETURNS BOOLEAN LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE v_session_id TEXT;
 BEGIN
-    v_session_id := NULLIF(TRIM(COALESCE(current_setting('request.jwt.claim.session_id', true), '')), '');
-    IF v_session_id IS NULL THEN RAISE EXCEPTION 'SESSION_TOKEN_REQUIRED'; END IF;
+    v_session_id := COALESCE(
+        NULLIF(TRIM(COALESCE(current_setting('request.jwt.claim.session_id', true), '')), ''),
+        NULLIF(TRIM(COALESCE(p_session_id, '')), '')
+    );
+    IF v_session_id IS NULL OR LENGTH(v_session_id) < 16 THEN RAISE EXCEPTION 'SESSION_TOKEN_REQUIRED'; END IF;
     PERFORM public.enforce_rate_limit('student_heartbeat', v_session_id, 60, 60);
     UPDATE public.quiz_logins
     SET last_active = COALESCE(p_last_active, NOW())
@@ -827,17 +876,22 @@ BEGIN
     RETURN FOUND;
 END; $$;
 
+DROP FUNCTION IF EXISTS public.student_update_progress(UUID, TEXT, TEXT, TIMESTAMPTZ);
 CREATE OR REPLACE FUNCTION public.student_update_progress(
     p_login_id UUID,
     p_status TEXT,
     p_score_summary TEXT DEFAULT '',
-    p_last_active TIMESTAMPTZ DEFAULT NOW()
+    p_last_active TIMESTAMPTZ DEFAULT NOW(),
+    p_session_id TEXT DEFAULT NULL
 )
 RETURNS BOOLEAN LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE v_session_id TEXT;
 BEGIN
-    v_session_id := NULLIF(TRIM(COALESCE(current_setting('request.jwt.claim.session_id', true), '')), '');
-    IF v_session_id IS NULL THEN RAISE EXCEPTION 'SESSION_TOKEN_REQUIRED'; END IF;
+    v_session_id := COALESCE(
+        NULLIF(TRIM(COALESCE(current_setting('request.jwt.claim.session_id', true), '')), ''),
+        NULLIF(TRIM(COALESCE(p_session_id, '')), '')
+    );
+    IF v_session_id IS NULL OR LENGTH(v_session_id) < 16 THEN RAISE EXCEPTION 'SESSION_TOKEN_REQUIRED'; END IF;
     PERFORM public.enforce_rate_limit('student_update_progress', v_session_id, 60, 60);
     UPDATE public.quiz_logins
     SET status = CASE WHEN status LIKE 'BANNED%' THEN status ELSE COALESCE(NULLIF(TRIM(p_status), ''), status) END,
@@ -866,8 +920,8 @@ RETURNS JSONB LANGUAGE SQL STABLE SECURITY DEFINER SET search_path = public, pg_
 $$;
 
 GRANT EXECUTE ON FUNCTION public.student_record_login(UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.student_heartbeat(UUID, TIMESTAMPTZ) TO anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.student_update_progress(UUID, TEXT, TEXT, TIMESTAMPTZ) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.student_heartbeat(UUID, TIMESTAMPTZ, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.student_update_progress(UUID, TEXT, TEXT, TIMESTAMPTZ, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.public_get_login_by_ip(TEXT) TO anon, authenticated;
 
 -- RPC quản trị cho quiz_logins (yêu cầu admin session)

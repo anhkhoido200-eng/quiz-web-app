@@ -1379,7 +1379,15 @@ window.AdminAccess.configure = function (context) {
     }
     async function loadRosterConfig() {
         let payload = null;
-        try { payload = await window.dbService?.fetchRosterConfig?.(); } catch (error) { console.warn('[Quiz Studio Admin] Không tải được roster qua dbService:', error); }
+        if (getAdminSessionToken()) {
+            try {
+                const row = await systemRow(SYSTEM.roster);
+                if (row?.score_summary) payload = JSON.parse(row.score_summary);
+            } catch (error) {}
+        }
+        if (!payload) {
+            try { payload = await window.dbService?.fetchRosterConfig?.(); } catch (error) { console.warn('[Quiz Studio Admin] Không tải được roster qua dbService:', error); }
+        }
         if (!payload) {
             try { payload = JSON.parse(localStorage.getItem('quiz_roster_config') || 'null'); } catch (error) { payload = null; }
         }

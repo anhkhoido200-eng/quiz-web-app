@@ -283,7 +283,7 @@ RETURNS TABLE (
     finish_reason TEXT
 )
 LANGUAGE plpgsql
-STABLE
+VOLATILE
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
@@ -321,7 +321,7 @@ CREATE OR REPLACE FUNCTION public.arena_get_room_state(
 )
 RETURNS JSONB
 LANGUAGE plpgsql
-STABLE
+VOLATILE
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
@@ -567,9 +567,8 @@ BEGIN
             'image_url', q.image_url,
             'statements', CASE
                 WHEN q.q_type = 'tf_group' THEN (
-                    SELECT COALESCE(jsonb_agg(jsonb_build_object('text', s->>'text')), '[]'::jsonb)
+                    SELECT COALESCE(jsonb_agg(jsonb_build_object('text', s.stmt->>'text') ORDER BY s.ord), '[]'::jsonb)
                      FROM jsonb_array_elements(COALESCE(q.statements, '[]'::jsonb)) WITH ORDINALITY AS s(stmt, ord)
-                     ORDER BY s.ord
                 )
                 ELSE '[]'::jsonb
             END,
@@ -1039,8 +1038,11 @@ REVOKE EXECUTE ON FUNCTION public.arena_get_leaderboard(UUID, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.arena_get_leaderboard(UUID, TEXT) TO anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.arena_get_room_state(UUID, UUID, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.arena_get_room_state(UUID, UUID, TEXT) TO anon, authenticated;
-REVOKE EXECUTE ON FUNCTION public.arena_submit_answer(UUID, TEXT, INTEGER, INTEGER, TEXT, INTEGER, JSONB, BOOLEAN, INTEGER) FROM PUBLIC, anon, authenticated;
-REVOKE EXECUTE ON FUNCTION public.arena_log_violation(UUID, TEXT, TEXT, JSONB) FROM PUBLIC, anon, authenticated;
-REVOKE EXECUTE ON FUNCTION public.arena_finish_attempt(UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.arena_submit_answer(UUID, TEXT, INTEGER, INTEGER, TEXT, INTEGER, JSONB, BOOLEAN, INTEGER) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.arena_submit_answer(UUID, TEXT, INTEGER, INTEGER, TEXT, INTEGER, JSONB, BOOLEAN, INTEGER) TO anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.arena_log_violation(UUID, TEXT, TEXT, JSONB) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.arena_log_violation(UUID, TEXT, TEXT, JSONB) TO anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.arena_finish_attempt(UUID, TEXT, TEXT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.arena_finish_attempt(UUID, TEXT, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.arena_create_room(TEXT, TEXT, INTEGER, INTEGER, INTEGER, TEXT, BOOLEAN, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.arena_get_audit_logs(UUID, TEXT) TO anon, authenticated;

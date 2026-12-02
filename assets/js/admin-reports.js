@@ -177,8 +177,8 @@
         }
         function readFilters() {
             return {
-                grade: $('report-grade').value, subject: $('report-subject').value,
-                from: $('report-from').value, to: $('report-to').value
+                grade: $('report-grade')?.value || '', subject: $('report-subject')?.value || '',
+                from: $('report-from')?.value || '', to: $('report-to')?.value || ''
             };
         }
 
@@ -275,9 +275,15 @@
             const subjectKey = $('wrong-stats-subject')?.value || '';
             setActionBusy('load-wrong-stats', true, 'Đang tải');
             try {
+                const adminToken = String(
+                    window.dbService?.getAdminSessionToken?.()
+                    || (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('quiz_admin_session_token') : '')
+                    || ''
+                ).trim();
                 const { data, error } = await state.client.rpc('arena_get_wrong_question_stats', {
                     p_subject_key: subjectKey || null,
-                    p_limit: 15
+                    p_limit: 15,
+                    p_admin_token: adminToken || null
                 });
                 if (error) {
                     const msg = String(error.message || '');

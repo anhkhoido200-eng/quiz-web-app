@@ -840,13 +840,17 @@ class DatabaseService {
 
         const nowIso = this.getNowIso();
 
+        const rawSid = String(explicitAttemptId || clientSessionId || sessionId || '').trim();
+        const safeSessionId = rawSid.length >= 16 ? rawSid : `${rawSid || 'sess'}_${sessionId || this.generateUUID()}`.slice(0, 64);
+        this._lastStudentSessionId = safeSessionId;
+
         const record = {
             player_name: cleanName,
             ip_address: cleanIp,
             device_info: cleanDevice,
             status: status,
             score_summary: scoreSummary,
-            session_id: explicitAttemptId || clientSessionId || sessionId,
+            session_id: safeSessionId,
             last_active: nowIso,
             created_at: nowIso
         };
@@ -1146,11 +1150,34 @@ class DatabaseService {
         return resObj;
     }
 
+    getStudentSessionId(loginId = '') {
+        try {
+            if (loginId) {
+                const match = this._getLocalLogins().find((entry) => entry?.id === loginId && String(entry?.session_id || '').trim().length >= 16);
+                if (match) return String(match.session_id).trim();
+            }
+        } catch (e) {}
+        const cached = String(this._lastStudentSessionId || '').trim();
+        if (cached.length >= 16) return cached;
+        try {
+            const clientSid = String(sessionStorage.getItem('quiz_client_session_id') || '').trim();
+            if (clientSid.length >= 16) return clientSid;
+            const presenceSid = String(sessionStorage.getItem('quiz_presence_session') || '').trim();
+            if (presenceSid.length >= 16) return presenceSid;
+        } catch (e) {}
+        return '';
+    }
+
     async heartbeat(loginId) {
         const nowIso = this.getNowIso();
+        const studentSessionId = this.getStudentSessionId(loginId);
         if (this.isSupabaseActive && this.client && loginId && !String(loginId).startsWith('local_')) {
             try {
-                const { error } = await this.client.rpc('student_heartbeat', { p_login_id: loginId, p_last_active: nowIso });
+                const { error } = await this.client.rpc('student_heartbeat', {
+                    p_login_id: loginId,
+                    p_last_active: nowIso,
+                    p_session_id: studentSessionId || null
+                });
                 if (error) throw error;
                 console.debug('[DatabaseService] Heartbeat updated:', { loginId, last_active: nowIso });
             } catch (error) {
@@ -1203,26 +1230,34 @@ class DatabaseService {
      */
     async updateLoginStatus(loginId, status, scoreSummary = "") {
         const nowIso = this.getNowIso();
+        const studentSessionId = this.getStudentSessionId(loginId);
         const offline = typeof navigator !== 'undefined' && !navigator.onLine;
+        let cloudConfirmed = false;
         if (offline || String(loginId || '').startsWith('local_')) {
-            this.enqueueOfflineSync('updateStatus', { loginId, status, scoreSummary, last_active: nowIso });
+            this.enqueueOfflineSync('updateStatus', { loginId, status, scoreSummary, last_active: nowIso, sessionId: studentSessionId });
         }
 
         // Cập nhật Cloud Supabase (kèm hàng đợi khi offline)
         if (this.isSupabaseActive && this.client && loginId && !String(loginId).startsWith('local_')) {
             if (offline) {
-                this.enqueueOfflineSync('updateStatus', { loginId, status, scoreSummary, last_active: nowIso });
+                this.enqueueOfflineSync('updateStatus', { loginId, status, scoreSummary, last_active: nowIso, sessionId: studentSessionId });
             } else {
                 try {
-                    const { error } = await this.client.rpc('student_update_progress', {
+                    const { data, error } = await this.client.rpc('student_update_progress', {
                         p_login_id: loginId,
                         p_status: status,
                         p_score_summary: scoreSummary,
-                        p_last_active: nowIso
+                        p_last_active: nowIso,
+                        p_session_id: studentSessionId || null
                     });
                     if (error) throw error;
+                    if (data === true) {
+                        cloudConfirmed = true;
+                    } else {
+                        this.enqueueOfflineSync('updateStatus', { loginId, status, scoreSummary, last_active: nowIso, sessionId: studentSessionId });
+                    }
                 } catch (e) {
-                    this.enqueueOfflineSync('updateStatus', { loginId, status, scoreSummary, last_active: nowIso });
+                    this.enqueueOfflineSync('updateStatus', { loginId, status, scoreSummary, last_active: nowIso, sessionId: studentSessionId });
                 }
             }
         }
@@ -1231,16 +1266,18 @@ class DatabaseService {
         try {
             let list = this._getLocalLogins();
             if (list.length > 0) {
-            const item = list.find(l => l.id === loginId);
-            if (!item) return;
-                if (!String(item.status || '').startsWith('BANNED')) {
-                    item.status = status;
+                const item = list.find(l => l.id === loginId);
+                if (item) {
+                    if (!String(item.status || '').startsWith('BANNED')) {
+                        item.status = status;
+                    }
+                    item.score_summary = scoreSummary;
+                    item.last_active = nowIso;
+                    localStorage.setItem(STORAGE_KEYS.LOCAL_LOGINS, JSON.stringify(list));
                 }
-                item.score_summary = scoreSummary;
-                item.last_active = nowIso;
-                localStorage.setItem(STORAGE_KEYS.LOCAL_LOGINS, JSON.stringify(list));
             }
         } catch (e) {}
+        return cloudConfirmed;
     }
 
     /**
@@ -1288,11 +1325,13 @@ class DatabaseService {
                         const lastActive = item.payload.last_active || this.getNowIso();
 
                         if (loginId && !String(loginId).startsWith('local_')) {
+                            const queuedSid = item.payload.sessionId || this.getStudentSessionId(loginId);
                             const { error } = await this.client.rpc('student_update_progress', {
                                 p_login_id: loginId,
                                 p_status: statusVal,
                                 p_score_summary: scoreVal,
-                                p_last_active: lastActive
+                                p_last_active: lastActive,
+                                p_session_id: queuedSid || null
                             });
                             if (error) throw error;
                             syncedCount++;
@@ -1396,16 +1435,18 @@ class DatabaseService {
             }
         } catch (e) {}
 
+        const studentSessionId = this.getStudentSessionId(loginId);
         const offline = typeof navigator !== 'undefined' && !navigator.onLine;
         if (offline || String(loginId).startsWith('local_')) {
-            this.enqueueOfflineSync('updateProgress', { loginId, statusText, scoreText, last_active: nowIso });
+            this.enqueueOfflineSync('updateProgress', { loginId, statusText, scoreText, last_active: nowIso, sessionId: studentSessionId });
         } else if (this.isSupabaseActive && this.client) {
             try {
                 const { error: rpcErr } = await this.client.rpc('student_update_progress', {
                     p_login_id: loginId,
                     p_status: statusText,
                     p_score_summary: scoreText,
-                    p_last_active: nowIso
+                    p_last_active: nowIso,
+                    p_session_id: studentSessionId || null
                 });
                 if (rpcErr) {
                     if (!this._isMissingRpcError(rpcErr)) throw rpcErr;
