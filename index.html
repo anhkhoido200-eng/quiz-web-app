@@ -36,7 +36,7 @@
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <!-- CSS tùy chỉnh v4.0 -->
     <script>try{if(localStorage.getItem('quiz_theme')==='dark'){document.documentElement.classList.add('dark');}}catch(e){}</script>
-    <link rel="stylesheet" href="assets/css/style.css?v=20261124g">
+    <link rel="stylesheet" href="assets/css/style.css?v=20261202a">
 </head>
 <body class="light-theme student-body min-h-screen flex flex-col font-sans antialiased selection:bg-blue-600 selection:text-white">
 
@@ -163,7 +163,7 @@
             </div>
 
             <!-- Nút đóng nhanh -->
-            <button type="button" onclick="app.hideStudentNotice()" aria-label="Đóng thông báo" class="absolute top-2.5 right-2.5 text-slate-400 hover:text-white p-1 text-sm cursor-pointer transition">
+            <button type="button" onclick="app.hideStudentNotice()" aria-label="Đóng thông báo" title="Đóng thông báo" class="absolute top-2.5 right-2.5 text-slate-400 hover:text-white p-1 text-sm cursor-pointer transition">
                 <i class="fa-solid fa-xmark"></i>
             </button>
 
@@ -211,25 +211,25 @@
                 </button>
 
                 <!-- Nút tham gia Đấu Trường (Arena) -->
-                <button type="button" id="header-arena-join-btn" onclick="window.ArenaClient && window.ArenaClient.openJoinModal()" class="px-2.5 sm:px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer" title="Tham gia phòng thi Đấu Trường">
+                <button type="button" id="header-arena-join-btn" onclick="window.ArenaClient && window.ArenaClient.openJoinModal()" class="px-2.5 sm:px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer" aria-label="Tham gia phòng thi Đấu Trường" title="Tham gia phòng thi Đấu Trường">
                     <i class="fa-solid fa-bolt text-rose-400"></i>
                     <span class="hidden sm:inline">Đấu Trường</span>
                 </button>
 
                 <!-- Nút Nhật ký Ôn tập cá nhân (8 bài gần nhất) -->
-                <button type="button" onclick="app.openMyHistoryModal()" class="px-2.5 sm:px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer" title="Lịch sử bài làm cá nhân">
+                <button type="button" onclick="app.openMyHistoryModal()" class="px-2.5 sm:px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer" aria-label="Lịch sử bài làm cá nhân" title="Lịch sử bài làm cá nhân">
                     <i class="fa-solid fa-clock-rotate-left text-cyan-400"></i>
                     <span class="hidden sm:inline">Lịch Sử</span>
                 </button>
 
                 <!-- Nút mở Bảng Xếp Hạng Top 10 -->
-                <button type="button" onclick="app.openLeaderboardModal()" class="px-2.5 sm:px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer">
+                <button type="button" onclick="app.openLeaderboardModal()" aria-label="Bảng xếp hạng Top 10" title="Bảng xếp hạng Top 10" class="px-2.5 sm:px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer">
                     <i class="fa-solid fa-trophy text-amber-400"></i>
                     <span class="hidden sm:inline">Top 10</span>
                 </button>
 
                 <!-- Nút mở Bảng Tiến Trình Lớp 5 cho Người Theo Dõi -->
-                <button type="button" id="header-parent-monitor-btn" onclick="app.enterObserverMode()" class="hidden px-2.5 sm:px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer" title="Theo dõi tiến trình làm bài Lớp 5">
+                <button type="button" id="header-parent-monitor-btn" onclick="app.enterObserverMode()" class="hidden px-2.5 sm:px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer" aria-label="Theo dõi tiến trình làm bài Lớp 5" title="Theo dõi tiến trình làm bài Lớp 5">
                     <i class="fa-solid fa-eye text-amber-400"></i>
                     <span class="hidden sm:inline">Tiến Trình Trực Tiếp</span>
                 </button>
@@ -335,7 +335,7 @@
 
                         <!-- Dropzone Kéo Thả Thẳng File Word / PDF / Excel vào Môn đang chọn -->
                         <div class="p-2.5 rounded-2xl bg-slate-900/90 border-2 border-dashed border-sky-500/50 hover:border-sky-400 hover:bg-sky-950/20 transition cursor-pointer relative group flex items-center justify-between gap-3 shadow-inner">
-                            <input type="file" accept=".docx, .pdf, .xlsx, .xls, .json" onchange="app.handleHomeDirectFileUpload(event)" class="absolute inset-0 opacity-0 cursor-pointer w-full h-full z-10" title="Nhấp hoặc thả file Word (.docx) hoặc PDF (.pdf) vào đây">
+                            <input type="file" aria-label="Tải tệp đề thi cho môn đang chọn" accept=".docx, .pdf, .xlsx, .xls, .json" onchange="app.handleHomeDirectFileUpload(event)" class="absolute inset-0 opacity-0 cursor-pointer w-full h-full z-10" title="Nhấp hoặc thả file Word (.docx) hoặc PDF (.pdf) vào đây">
                             <div class="flex items-center gap-2.5 pointer-events-none text-xs flex-1 min-w-0">
                                  <div class="w-8 h-8 rounded-xl bg-sky-500/20 text-sky-300 flex items-center justify-center text-sm shrink-0 border border-sky-500/30">
                                     <i class="fa-solid fa-cloud-arrow-up text-sky-400"></i>
@@ -361,7 +361,7 @@
                         <div class="flex items-center justify-between border-b border-slate-800 pb-3">
                             <div>
                                 <h3 class="font-heading font-extrabold text-sm sm:text-base text-white">Thông tin làm bài</h3>
-                                <p class="text-[11px] text-slate-400">Nhập họ tên để lưu kết quả &amp; theo dõi tiến độ</p>
+                                <p id="home-player-info-subtitle" class="text-[11px] text-slate-400">Nhập họ tên để lưu kết quả &amp; theo dõi tiến độ</p>
                             </div>
                             <div class="student-hero-icon w-9 h-9 rounded-xl flex items-center justify-center">
                                 <i class="fa-solid fa-pen-to-square text-sm"></i>
@@ -383,7 +383,7 @@
                                  </div>
                                  <span id="player-name-pinned-badge" class="hidden inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 mt-2"><i class="fa-solid fa-lock"></i> Tên đã được giáo viên xác nhận</span>
                                   <div id="player-name-roster-dropdown" class="hidden mt-1.5 max-h-56 overflow-y-auto rounded-2xl bg-slate-900 border border-slate-700/90 shadow-md divide-y divide-slate-800/70 z-30"></div>
-                                 <div id="player-name-guest-toggle-wrap" class="hidden mt-2 flex items-center justify-between gap-2 flex-wrap"><button type="button" id="btn-toggle-outside-guest" class="text-xs font-semibold text-sky-400 hover:text-sky-300 underline underline-offset-2 cursor-pointer">Tôi không có trong danh sách (Ôn tự do)</button></div>
+                                 <div id="player-name-guest-toggle-wrap" class="hidden mt-2 flex items-center justify-between gap-2 flex-wrap"><button type="button" id="btn-toggle-outside-guest" class="py-1.5 text-xs font-semibold text-sky-400 hover:text-sky-300 underline underline-offset-2 cursor-pointer">Tôi không có trong danh sách (Ôn tự do)</button></div>
                                  <div class="mt-2.5 flex items-center gap-2 flex-wrap">
                                     <button type="button" onclick="app.showMyIp()" id="btn-show-ip" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-slate-900/90 hover:bg-slate-800/90 border border-slate-700/80 text-slate-300 text-xs font-semibold transition cursor-pointer shadow-inner hover:border-cyan-500/50" title="Xem chi tiết địa chỉ IP và Mã máy của bạn">
                                         <i class="fa-solid fa-network-wired text-cyan-400"></i>
@@ -464,14 +464,14 @@
 
                     <div class="flex items-center gap-1.5 sm:gap-2">
                         <!-- Bật/Tắt âm thanh trong phòng thi -->
-                        <button type="button" id="quiz-sound-toggle-btn" onclick="app.toggleSound()" class="btn-3d btn-3d-slate w-8 h-8 rounded-xl text-slate-300 hover:text-white flex items-center justify-center transition cursor-pointer text-xs" title="Bật/Tắt âm thanh ting/bíp">
+                        <button type="button" id="quiz-sound-toggle-btn" onclick="app.toggleSound()" class="btn-3d btn-3d-slate w-8 h-8 rounded-xl text-slate-300 hover:text-white flex items-center justify-center transition cursor-pointer text-xs" aria-label="Bật/Tắt âm thanh ting/bíp" title="Bật/Tắt âm thanh ting/bíp">
                             <i id="quiz-sound-icon" class="fa-solid fa-volume-high text-sky-400"></i>
                         </button>
                         <!-- Nút Dark/Light Mode -->
                         <button type="button" onclick="app.toggleTheme()" class="btn-3d btn-3d-slate w-8 h-8 rounded-xl text-slate-300 hover:text-white flex items-center justify-center transition cursor-pointer text-xs" title="Chuyển chế độ Sáng / Tối" aria-label="Chuyển chế độ Sáng / Tối">
                     <i id="quiz-theme-toggle-icon" class="fa-solid fa-moon theme-toggle-icon-sync"></i>
                         </button>
-                        <button type="button" onclick="app.returnToHome()" class="btn-3d btn-3d-slate px-2.5 sm:px-3 py-1.5 rounded-xl text-sky-400 hover:text-sky-300 text-xs font-heading font-bold transition flex items-center gap-1 cursor-pointer" title="Quay về chọn môn khác">
+                        <button type="button" onclick="app.returnToHome()" class="btn-3d btn-3d-slate px-2.5 sm:px-3 py-1.5 rounded-xl text-sky-400 hover:text-sky-300 text-xs font-heading font-bold transition flex items-center gap-1 cursor-pointer" aria-label="Đổi môn" title="Quay về chọn môn khác">
                             <i class="fa-solid fa-house text-[11px]"></i>
                             <span class="hidden sm:inline">Đổi môn</span>
                         </button>
@@ -741,14 +741,14 @@
                     <i class="fa-solid fa-shield-halved text-amber-400"></i>
                     <span>Xác Thực Quyền Admin</span>
                 </h3>
-                <button type="button" onclick="app.closeAdminAuthModal()" aria-label="Đóng" class="text-slate-400 hover:text-white cursor-pointer">
+                <button type="button" onclick="app.closeAdminAuthModal()" aria-label="Đóng" title="Đóng" class="text-slate-400 hover:text-white cursor-pointer">
                     <i class="fa-solid fa-xmark"></i>
                 </button>
             </div>
             <p class="text-xs text-slate-400 mb-3">Nhập mật mã quản trị viên. Hệ thống sẽ <strong>tự động ghi nhớ vĩnh viễn quyền Admin trên thiết bị này</strong> để các lần sau bạn vào thẳng mà không cần nhập lại hay chọn IP!</p>
             <form id="admin-auth-form" class="space-y-3" novalidate onsubmit="event.preventDefault(); app.verifyAdminPassword();">
-                <input type="text" name="username" autocomplete="username" tabindex="-1" aria-hidden="true" class="sr-only" value="admin">
-                <input type="password" id="admin-pass-input" autocomplete="current-password" placeholder="Nhập mã bí mật..." 
+                <input type="text" name="username" aria-label="Tên đăng nhập Admin" autocomplete="username" tabindex="-1" aria-hidden="true" class="sr-only" value="admin">
+                <input type="password" id="admin-pass-input" aria-label="Mã bí mật Admin" autocomplete="current-password" placeholder="Nhập mã bí mật..."
                     class="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-white text-sm focus:outline-none focus:ring-2 focus:ring-amber-500">
                 <p id="admin-auth-error" class="hidden text-rose-400 text-xs">Mã bí mật không chính xác!</p>
                 <div class="flex items-center justify-end gap-2 pt-2">
@@ -774,18 +774,18 @@
                     </div>
                 </div>
                 <div class="flex items-center gap-2">
-                    <button type="button" onclick="app.adminLogout()" class="px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer" title="Đăng xuất quyền Admin trên thiết bị này">
+                    <button type="button" onclick="app.adminLogout()" class="px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer" aria-label="Đăng xuất Admin" title="Đăng xuất quyền Admin trên thiết bị này">
                         <i class="fa-solid fa-arrow-right-from-bracket text-rose-400"></i>
                         <span class="hidden sm:inline">Đăng Xuất Admin</span>
                     </button>
-                    <button type="button" onclick="app.openAiSettingsModal()" class="px-2.5 py-1.5 rounded-lg bg-blue-500/20 hover:bg-blue-500/30 text-blue-300 border border-blue-500/40 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer" title="Cấu hình Google Gemini API Key">
+                    <button type="button" onclick="app.openAiSettingsModal()" class="px-2.5 py-1.5 rounded-lg bg-blue-500/20 hover:bg-blue-500/30 text-blue-300 border border-blue-500/40 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer" aria-label="Cài đặt API Key" title="Cấu hình Google Gemini API Key">
                         <i class="fa-solid fa-robot text-blue-400"></i>
                         <span class="hidden sm:inline">Cài Đặt API Key</span>
                     </button>
-                    <button type="button" onclick="app.openSettingsModal()" class="w-8 h-8 rounded-lg bg-slate-700/60 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition cursor-pointer" title="Cấu hình Supabase Cloud">
+                    <button type="button" onclick="app.openSettingsModal()" class="w-8 h-8 rounded-lg bg-slate-700/60 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition cursor-pointer" aria-label="Cấu hình Supabase Cloud" title="Cấu hình Supabase Cloud">
                         <i class="fa-solid fa-gear text-sm"></i>
                     </button>
-                    <button type="button" onclick="app.closeAdminDashboard()" aria-label="Đóng" class="w-8 h-8 rounded-lg bg-slate-700/60 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition cursor-pointer">
+                    <button type="button" onclick="app.closeAdminDashboard()" aria-label="Đóng" title="Đóng" class="w-8 h-8 rounded-lg bg-slate-700/60 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition cursor-pointer">
                         <i class="fa-solid fa-xmark"></i>
                     </button>
                 </div>
@@ -857,7 +857,7 @@
                         </select>
                         <div class="relative flex-1 max-w-sm">
                             <i class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-slate-500 text-xs"></i>
-                            <input type="text" id="admin-search-q-input" oninput="app.debouncedSearchAdminQuestions()" placeholder="Tìm câu hỏi theo từ khóa..." 
+                            <input type="text" id="admin-search-q-input" aria-label="Tìm câu hỏi theo từ khóa" oninput="app.debouncedSearchAdminQuestions()" placeholder="Tìm câu hỏi theo từ khóa..."
                                 class="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-white focus:outline-none focus:ring-1 focus:ring-amber-500">
                         </div>
                         <select id="admin-filter-category" aria-label="Lọc câu hỏi theo bài học" onchange="app.renderAdminQuestionsList()" class="px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-lg text-slate-300 outline-none">
@@ -907,7 +907,7 @@
                 <!-- CÔNG CỤ PHÁT THÔNG BÁO CHO THÍ SINH (5 GIÂY) -->
                 <div class="p-3.5 bg-slate-900 border border-amber-500/40 rounded-2xl space-y-2.5 shadow-md">
                     <div class="flex items-center justify-between">
-                        <label class="text-xs font-semibold text-amber-300 flex items-center gap-1.5">
+                        <label for="admin-notice-input" class="text-xs font-semibold text-amber-300 flex items-center gap-1.5">
                             <i class="fa-solid fa-bullhorn text-amber-400"></i>
                             <span>Phát Thông Báo Cho Thí Sinh (Hiện Trước Màn Hình 5s):</span>
                         </label>
@@ -938,7 +938,7 @@
                         <span>Chặn IP Khẩn Cấp:</span>
                     </div>
                     <div class="flex items-center gap-2 flex-1 max-w-md">
-                        <input type="text" id="admin-ban-ip-input" placeholder="Dán hoặc nhập địa chỉ IP cần chặn..." 
+                        <input type="text" id="admin-ban-ip-input" aria-label="Địa chỉ IP cần chặn" placeholder="Dán hoặc nhập địa chỉ IP cần chặn..."
                             class="flex-1 px-3 py-1.5 text-xs bg-slate-900 border border-slate-700 rounded-xl text-white outline-none font-mono focus:border-rose-500">
                         <button type="button" onclick="app.adminBanManualIp()" class="px-3.5 py-1.5 bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs rounded-xl shadow transition flex items-center gap-1 cursor-pointer shrink-0">
                             <i class="fa-solid fa-ban"></i> Chặn Liền
@@ -1030,12 +1030,12 @@
                     <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                         <div class="sm:col-span-6 relative">
                             <i class="fa-solid fa-network-wired absolute left-3.5 top-3 text-slate-500 text-xs"></i>
-                            <input type="text" id="admin-manual-ip-input" placeholder="Địa chỉ IP (Ví dụ: 14.164.221.205)..." 
+                            <input type="text" id="admin-manual-ip-input" aria-label="Địa chỉ IP cần cấp quyền Admin" placeholder="Địa chỉ IP (Ví dụ: 14.164.221.205)..."
                                 class="w-full pl-9 pr-3.5 py-2.5 text-xs bg-slate-950 border border-slate-700 rounded-xl text-white outline-none focus:border-amber-400 font-mono">
                         </div>
                         <div class="sm:col-span-4 relative">
                             <i class="fa-solid fa-tag absolute left-3.5 top-3 text-slate-500 text-xs"></i>
-                            <input type="text" id="admin-manual-ip-name" placeholder="Tên gợi nhớ (Ví dụ: Máy bàn, Điện thoại, Bạn A)..." 
+                            <input type="text" id="admin-manual-ip-name" aria-label="Tên gợi nhớ thiết bị" placeholder="Tên gợi nhớ (Ví dụ: Máy bàn, Điện thoại, Bạn A)..."
                                 class="w-full pl-9 pr-3.5 py-2.5 text-xs bg-slate-950 border border-slate-700 rounded-xl text-white outline-none focus:border-amber-400">
                         </div>
                         <div class="sm:col-span-2">
@@ -1076,12 +1076,12 @@
                     <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                         <div class="sm:col-span-6 relative">
                             <i class="fa-solid fa-network-wired absolute left-3.5 top-3 text-slate-500 text-xs"></i>
-                            <input type="text" id="admin-manual-ai-ip-input" placeholder="Nhập IP máy học sinh cần cấp quyền AI..." 
+                            <input type="text" id="admin-manual-ai-ip-input" aria-label="Địa chỉ IP cần cấp quyền AI" placeholder="Nhập IP máy học sinh cần cấp quyền AI..."
                                 class="w-full pl-9 pr-3.5 py-2.5 text-xs bg-slate-950 border border-slate-700 rounded-xl text-white outline-none focus:border-blue-400 font-mono">
                         </div>
                         <div class="sm:col-span-4 relative">
                             <i class="fa-solid fa-user absolute left-3.5 top-3 text-slate-500 text-xs"></i>
-                            <input type="text" id="admin-manual-ai-name-input" placeholder="Tên học sinh / ghi chú..." 
+                            <input type="text" id="admin-manual-ai-name-input" aria-label="Tên học sinh hoặc ghi chú" placeholder="Tên học sinh / ghi chú..."
                                 class="w-full pl-9 pr-3.5 py-2.5 text-xs bg-slate-950 border border-slate-700 rounded-xl text-white outline-none focus:border-blue-400">
                         </div>
                         <div class="sm:col-span-2">
@@ -1206,7 +1206,7 @@
                         <p class="text-[11px] text-slate-400">Dán trực tiếp văn bản Word hoặc tải tệp Excel lên để hệ thống tự động bóc tách câu hỏi</p>
                     </div>
                 </div>
-                <button type="button" onclick="app.closeSmartImporter()" aria-label="Đóng" class="text-slate-400 hover:text-white cursor-pointer p-1">
+                <button type="button" onclick="app.closeSmartImporter()" aria-label="Đóng" title="Đóng" class="text-slate-400 hover:text-white cursor-pointer p-1">
                     <i class="fa-solid fa-xmark text-lg"></i>
                 </button>
             </div>
@@ -1231,7 +1231,7 @@
                     <!-- Cột 1: Dán văn bản từ Word -->
                     <div class="space-y-2 flex flex-col">
                         <div class="flex items-center justify-between">
-                            <label class="font-semibold text-slate-300 flex items-center gap-1.5">
+                            <label for="importer-text-input" class="font-semibold text-slate-300 flex items-center gap-1.5">
                                 <i class="fa-solid fa-paste text-sky-400"></i> Dán Văn Bản Đề Thi (Từ Word):
                             </label>
                             <button type="button" onclick="app.importerInsertSampleText()" class="text-[11px] text-sky-400 hover:underline">Chèn đề mẫu</button>
@@ -1250,7 +1250,7 @@ Giải thích: Hà Nội là thủ đô của nước CHXHCN Việt Nam." class=
                     <!-- Cột 2: Tải lên file Word (.docx) / Excel (.xlsx) / JSON hoặc xem định dạng hỗ trợ -->
                     <div class="space-y-3 flex flex-col justify-between">
                         <div class="space-y-2">
-                            <label class="font-semibold text-slate-300 flex items-center gap-1.5">
+                            <label for="importer-file-input" class="font-semibold text-slate-300 flex items-center gap-1.5">
                                 <i class="fa-solid fa-file-word text-sky-400"></i> Hoặc Tải Tệp Word (.docx) / PDF (.pdf) / Excel / JSON:
                             </label>
                             <div class="p-4 border-2 border-dashed border-slate-700 hover:border-sky-500 rounded-xl text-center cursor-pointer transition bg-slate-950/40 relative group">
@@ -1341,7 +1341,7 @@ Giải thích: Hà Nội là thủ đô của nước CHXHCN Việt Nam." class=
                     <i class="fa-solid fa-layer-group text-emerald-400"></i>
                     <span id="subject-editor-title">Thêm Môn Học Mới</span>
                 </h3>
-                <button type="button" onclick="app.closeSubjectEditor()" aria-label="Đóng" class="text-slate-400 hover:text-white cursor-pointer">
+                <button type="button" onclick="app.closeSubjectEditor()" aria-label="Đóng" title="Đóng" class="text-slate-400 hover:text-white cursor-pointer">
                     <i class="fa-solid fa-xmark"></i>
                 </button>
             </div>
@@ -1350,13 +1350,13 @@ Giải thích: Hà Nội là thủ đô của nước CHXHCN Việt Nam." class=
 
             <div class="space-y-3 text-xs">
                 <div>
-                    <label class="block font-semibold text-slate-300 mb-1">Tên Môn Học <span class="text-rose-400">*</span></label>
+                    <label for="edit-sub-name" class="block font-semibold text-slate-300 mb-1">Tên Môn Học <span class="text-rose-400">*</span></label>
                     <input type="text" id="edit-sub-name" placeholder="Ví dụ: Hóa Học 11, Tiếng Anh 11..." class="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-white outline-none focus:border-emerald-400">
                 </div>
 
                 <div class="grid grid-cols-2 gap-3">
                     <div>
-                        <label class="block font-semibold text-slate-300 mb-1">Mã Định Danh (Key) <span class="text-rose-400">*</span></label>
+                        <label for="edit-sub-key" class="block font-semibold text-slate-300 mb-1">Mã Định Danh (Key) <span class="text-rose-400">*</span></label>
                         <input type="text" id="edit-sub-key" placeholder="Ví dụ: chemistry, english..." class="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-white font-mono outline-none focus:border-emerald-400">
                     </div>
                     <div>
@@ -1372,7 +1372,7 @@ Giải thích: Hà Nội là thủ đô của nước CHXHCN Việt Nam." class=
                             <option value="__CUSTOM__">Tự nhập kỳ thi khác</option>
                         </select>
                         <div id="edit-sub-custom-semester-box" class="hidden mt-1.5">
-                            <input type="text" id="edit-sub-semester" placeholder="Nhập tên đợt thi khác..." class="w-full px-3.5 py-2 bg-slate-950 border border-emerald-500/50 rounded-xl text-white outline-none">
+                            <input type="text" id="edit-sub-semester" aria-label="Tên đợt thi khác" placeholder="Nhập tên đợt thi khác..." class="w-full px-3.5 py-2 bg-slate-950 border border-emerald-500/50 rounded-xl text-white outline-none">
                         </div>
                     </div>
                 </div>
@@ -1461,7 +1461,7 @@ Giải thích: Hà Nội là thủ đô của nước CHXHCN Việt Nam." class=
                         <p class="text-[11px] text-amber-300/80">Xếp hạng theo điểm số cao nhất và thời gian hoàn thành sớm nhất</p>
                     </div>
                 </div>
-                <button type="button" onclick="app.closeLeaderboardModal()" aria-label="Đóng" class="text-slate-400 hover:text-white cursor-pointer p-1">
+                <button type="button" onclick="app.closeLeaderboardModal()" aria-label="Đóng" title="Đóng" class="text-slate-400 hover:text-white cursor-pointer p-1">
                     <i class="fa-solid fa-xmark text-lg"></i>
                 </button>
             </div>
@@ -1522,10 +1522,10 @@ Giải thích: Hà Nội là thủ đô của nước CHXHCN Việt Nam." class=
                     <span id="editor-modal-badge" class="px-3 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 font-extrabold text-xs border border-emerald-500/30">
                         Đang sửa Câu 1
                     </span>
-                    <input type="text" id="edit-q-category" placeholder="Bài 1: Cân bằng hoá học" class="px-3 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 text-xs outline-none focus:border-emerald-500 transition">
+                    <input type="text" id="edit-q-category" aria-label="Bài học của câu hỏi" placeholder="Bài 1: Cân bằng hoá học" class="px-3 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 text-xs outline-none focus:border-emerald-500 transition">
                     <select id="edit-q-subject" aria-label="Môn học của câu hỏi" class="hidden"></select>
                 </div>
-                <button type="button" onclick="app.closeQuestionEditor()" aria-label="Đóng" class="w-8 h-8 rounded-lg bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center transition cursor-pointer">
+                <button type="button" onclick="app.closeQuestionEditor()" aria-label="Đóng" title="Đóng" class="w-8 h-8 rounded-lg bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center transition cursor-pointer">
                     <i class="fa-solid fa-xmark text-sm"></i>
                 </button>
             </div>
@@ -1535,13 +1535,13 @@ Giải thích: Hà Nội là thủ đô của nước CHXHCN Việt Nam." class=
                 <input type="hidden" id="edit-q-id">
 
                 <div>
-                    <label class="block font-bold text-slate-300 text-xs mb-1.5">Nội dung câu hỏi:</label>
+                    <label for="edit-q-text" class="block font-bold text-slate-300 text-xs mb-1.5">Nội dung câu hỏi:</label>
                     <textarea id="edit-q-text" rows="3" placeholder="Nhập nội dung câu hỏi..." class="w-full p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 text-white text-xs outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/30 transition leading-relaxed"></textarea>
                 </div>
 
                 <!-- URL Hình ảnh đính kèm (nếu có) -->
                 <div>
-                    <label class="block font-bold text-slate-400 text-[11px] mb-1">URL Hình ảnh đính kèm (Tùy chọn):</label>
+                    <label for="edit-q-image" class="block font-bold text-slate-400 text-[11px] mb-1">URL Hình ảnh đính kèm (Tùy chọn):</label>
                     <input type="text" id="edit-q-image" placeholder="https://..." class="w-full px-3 py-2 rounded-xl bg-slate-950/80 border border-slate-800 text-slate-300 outline-none font-mono text-xs focus:border-emerald-500">
                 </div>
 
@@ -1554,7 +1554,7 @@ Giải thích: Hà Nội là thủ đô của nước CHXHCN Việt Nam." class=
                             <button type="button" onclick="app.setEditorCorrectAnswer(0)" id="btn-edit-ans-0" class="px-3.5 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shrink-0 border border-emerald-500 bg-emerald-500/20 text-emerald-300 cursor-pointer">
                                 <i class="fa-solid fa-circle-dot text-emerald-400"></i> <span>Đáp án A</span>
                             </button>
-                            <input type="text" id="edit-q-opt-0" placeholder="Phương án A..." class="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-slate-800 text-white text-xs outline-none focus:border-emerald-500 transition">
+                            <input type="text" id="edit-q-opt-0" aria-label="Phương án A" placeholder="Phương án A..." class="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-slate-800 text-white text-xs outline-none focus:border-emerald-500 transition">
                         </div>
 
                         <!-- Đáp án B -->
@@ -1562,7 +1562,7 @@ Giải thích: Hà Nội là thủ đô của nước CHXHCN Việt Nam." class=
                             <button type="button" onclick="app.setEditorCorrectAnswer(1)" id="btn-edit-ans-1" class="px-3.5 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shrink-0 border border-slate-800 bg-slate-950 text-slate-400 cursor-pointer">
                                 <i class="fa-regular fa-circle text-slate-500"></i> <span>Đáp án B</span>
                             </button>
-                            <input type="text" id="edit-q-opt-1" placeholder="Phương án B..." class="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-slate-800 text-white text-xs outline-none focus:border-emerald-500 transition">
+                            <input type="text" id="edit-q-opt-1" aria-label="Phương án B" placeholder="Phương án B..." class="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-slate-800 text-white text-xs outline-none focus:border-emerald-500 transition">
                         </div>
 
                         <!-- Đáp án C -->
@@ -1570,7 +1570,7 @@ Giải thích: Hà Nội là thủ đô của nước CHXHCN Việt Nam." class=
                             <button type="button" onclick="app.setEditorCorrectAnswer(2)" id="btn-edit-ans-2" class="px-3.5 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shrink-0 border border-slate-800 bg-slate-950 text-slate-400 cursor-pointer">
                                 <i class="fa-regular fa-circle text-slate-500"></i> <span>Đáp án C</span>
                             </button>
-                            <input type="text" id="edit-q-opt-2" placeholder="Phương án C..." class="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-slate-800 text-white text-xs outline-none focus:border-emerald-500 transition">
+                            <input type="text" id="edit-q-opt-2" aria-label="Phương án C" placeholder="Phương án C..." class="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-slate-800 text-white text-xs outline-none focus:border-emerald-500 transition">
                         </div>
 
                         <!-- Đáp án D -->
@@ -1578,13 +1578,13 @@ Giải thích: Hà Nội là thủ đô của nước CHXHCN Việt Nam." class=
                             <button type="button" onclick="app.setEditorCorrectAnswer(3)" id="btn-edit-ans-3" class="px-3.5 py-2.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 shrink-0 border border-slate-800 bg-slate-950 text-slate-400 cursor-pointer">
                                 <i class="fa-regular fa-circle text-slate-500"></i> <span>Đáp án D</span>
                             </button>
-                            <input type="text" id="edit-q-opt-3" placeholder="Phương án D..." class="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-slate-800 text-white text-xs outline-none focus:border-emerald-500 transition">
+                            <input type="text" id="edit-q-opt-3" aria-label="Phương án D" placeholder="Phương án D..." class="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-950/80 border border-slate-800 text-white text-xs outline-none focus:border-emerald-500 transition">
                         </div>
                     </div>
                 </div>
 
                 <div>
-                    <label class="block font-bold text-slate-300 text-xs mb-1.5">Lời giải chi tiết:</label>
+                    <label for="edit-q-explanation" class="block font-bold text-slate-300 text-xs mb-1.5">Lời giải chi tiết:</label>
                     <textarea id="edit-q-explanation" rows="3" placeholder="Lời giải chi tiết..." class="w-full p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 text-white text-xs outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500/30 transition leading-relaxed"></textarea>
                 </div>
             </div>
@@ -1611,19 +1611,19 @@ Giải thích: Hà Nội là thủ đô của nước CHXHCN Việt Nam." class=
                     <h3 class="font-heading font-bold text-white text-base">Cấu Hình Supabase Cloud</h3>
                     <div id="supabase-modal-status-badge"></div>
                 </div>
-                <button type="button" onclick="app.closeSettingsModal()" aria-label="Đóng" class="text-slate-400 hover:text-white cursor-pointer">
+                <button type="button" onclick="app.closeSettingsModal()" aria-label="Đóng" title="Đóng" class="text-slate-400 hover:text-white cursor-pointer">
                     <i class="fa-solid fa-xmark"></i>
                 </button>
             </div>
 
             <div class="space-y-4 text-xs">
                 <div>
-                    <label class="block font-semibold text-slate-300 mb-1">Project URL</label>
+                    <label for="supabase-url-input" class="block font-semibold text-slate-300 mb-1">Project URL</label>
                     <input type="text" id="supabase-url-input" placeholder="https://your-project.supabase.co" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-white outline-none font-mono text-[11px] focus:border-sky-500">
                 </div>
                 <div>
                     <div class="flex items-center justify-between mb-1">
-                        <label class="block font-semibold text-slate-300">Anon Public Key</label>
+                        <label for="supabase-key-input" class="block font-semibold text-slate-300">Anon Public Key</label>
                         <button type="button" onclick="const k = document.getElementById('supabase-key-input'); k.type = k.type === 'password' ? 'text' : 'password';" class="text-sky-400 hover:text-sky-300 text-[11px] cursor-pointer">
                             <i class="fa-solid fa-eye mr-0.5"></i> Hiện/Ẩn mã
                         </button>
@@ -1660,7 +1660,7 @@ Giải thích: Hà Nội là thủ đô của nước CHXHCN Việt Nam." class=
                         <p class="text-[11px] text-emerald-400">4 câu tự luận trọng tâm - Giữa Kì 1 (Có thể học thuộc ngay)</p>
                     </div>
                 </div>
-                <button type="button" onclick="app.closeGeographyEssayModal()" aria-label="Đóng" class="w-8 h-8 rounded-lg bg-slate-700/60 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition">
+                <button type="button" onclick="app.closeGeographyEssayModal()" aria-label="Đóng" title="Đóng" class="w-8 h-8 rounded-lg bg-slate-700/60 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition">
                     <i class="fa-solid fa-xmark"></i>
                 </button>
             </div>
@@ -1690,7 +1690,7 @@ Giải thích: Hà Nội là thủ đô của nước CHXHCN Việt Nam." class=
                         <p class="text-[11px] text-slate-400">Gửi mã xác thực cho Admin để mở khóa đề nâng cao</p>
                     </div>
                 </div>
-                <button type="button" onclick="app.closeTokenModal()" aria-label="Đóng" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition cursor-pointer">
+                <button type="button" onclick="app.closeTokenModal()" aria-label="Đóng" title="Đóng" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition cursor-pointer">
                     <i class="fa-solid fa-xmark"></i>
                 </button>
             </div>
@@ -1776,7 +1776,7 @@ Giải thích: Hà Nội là thủ đô của nước CHXHCN Việt Nam." class=
                         <p class="text-[11px] text-blue-300">Đồng bộ đám mây • Cấp khóa API dùng chung cho toàn bộ học sinh</p>
                     </div>
                 </div>
-                <button type="button" onclick="app.closeAiSettingsModal()" aria-label="Đóng" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition cursor-pointer">
+                <button type="button" onclick="app.closeAiSettingsModal()" aria-label="Đóng" title="Đóng" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition cursor-pointer">
                     <i class="fa-solid fa-xmark"></i>
                 </button>
             </div>
@@ -1798,26 +1798,26 @@ Giải thích: Hà Nội là thủ đô của nước CHXHCN Việt Nam." class=
                 <!-- CÁC TRƯỜNG DÀNH RIÊNG CHO OPENAI COMPATIBLE -->
                 <div id="ai-openai-fields" class="space-y-2.5 hidden p-3 rounded-2xl bg-slate-900/90 border border-slate-700/80">
                     <div>
-                        <label class="block font-semibold text-slate-300 mb-1">
+                        <label for="ai-base-url-input" class="block font-semibold text-slate-300 mb-1">
                             Endpoint / Base URL:
                         </label>
                         <input type="text" id="ai-base-url-input" placeholder="https://api.openai.com/v1 hoặc https://api.deepseek.com/v1" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 placeholder-slate-500 outline-none font-mono text-[11px] focus:border-blue-500 transition">
                         <p class="text-[10px] text-slate-400 mt-0.5">Tự động nhận diện và ghép <code>/v1/chat/completions</code></p>
                     </div>
                     <div>
-                        <label class="block font-semibold text-slate-300 mb-1">Tên Model:</label>
+                        <label for="ai-custom-model-input" class="block font-semibold text-slate-300 mb-1">Tên Model:</label>
                         <input type="text" id="ai-custom-model-input" placeholder="Ví dụ: gpt-4o-mini, deepseek-chat, llama-3.3-70b..." class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 placeholder-slate-500 outline-none font-mono text-[11px] focus:border-blue-500 transition">
                     </div>
                 </div>
 
                 <!-- Ô NHẬP API KEY -->
                 <div>
-                    <label class="block font-semibold text-slate-300 mb-1 flex items-center justify-between">
-                        <span id="ai-key-label">API Key:</span>
+                    <div class="block font-semibold text-slate-300 mb-1 flex items-center justify-between">
+                        <label id="ai-key-label" for="gemini-api-key-input">API Key:</label>
                         <a id="ai-key-link" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" class="text-sky-400 hover:text-sky-300 underline font-normal flex items-center gap-1">
                             Lấy key miễn phí <i class="fa-solid fa-arrow-up-right-from-square text-[9px]"></i>
                         </a>
-                    </label>
+                    </div>
                     <input type="password" id="gemini-api-key-input" form="ai-settings-form" autocomplete="off" placeholder="Dán mã API Key tại đây..." class="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-slate-100 placeholder-slate-500 outline-none font-mono text-xs focus:border-blue-500 transition">
                 </div>
 
@@ -1854,7 +1854,7 @@ Giải thích: Hà Nội là thủ đô của nước CHXHCN Việt Nam." class=
                         <p class="text-[11px] text-cyan-300">Lưu lại tối đa 8 bài thi gần nhất trên thiết bị này</p>
                     </div>
                 </div>
-                <button type="button" onclick="app.closeMyHistoryModal()" aria-label="Đóng" class="w-8 h-8 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition cursor-pointer">
+                <button type="button" onclick="app.closeMyHistoryModal()" aria-label="Đóng" title="Đóng" class="w-8 h-8 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition cursor-pointer">
                     <i class="fa-solid fa-xmark"></i>
                 </button>
             </div>
@@ -1922,7 +1922,7 @@ Giải thích: Hà Nội là thủ đô của nước CHXHCN Việt Nam." class=
                         <span id="custom-confirm-badge" class="inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 mb-1">Xác nhận thao tác</span>
                         <h3 id="custom-confirm-title" class="font-heading font-extrabold text-white text-base sm:text-lg leading-snug">Bạn có chắc chắn không?</h3>
                     </div>
-                    <button type="button" id="custom-confirm-close-btn" class="w-8 h-8 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition cursor-pointer shrink-0" aria-label="Đóng">
+                    <button type="button" id="custom-confirm-close-btn" class="w-8 h-8 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-white flex items-center justify-center transition cursor-pointer shrink-0" aria-label="Đóng" title="Đóng">
                         <i class="fa-solid fa-xmark"></i>
                     </button>
                 </div>
@@ -1967,6 +1967,16 @@ Giải thích: Hà Nội là thủ đô của nước CHXHCN Việt Nam." class=
     <script src="assets/js/geography_questions.js?v=20261202a"></script>
     <script src="assets/js/supabase.js?v=20261123k"></script>
     <script src="assets/js/arena.js?v=20261123k"></script>
+    <script>
+        // Đấu Trường tạo nút đóng khi mở modal, kể cả khi vào bằng liên kết mời.
+        new MutationObserver((records, observer) => {
+            const closeButton = document.getElementById('arena-close-btn');
+            if (!closeButton) return;
+            closeButton.setAttribute('aria-label', 'Đóng');
+            closeButton.title = 'Đóng';
+            observer.disconnect();
+        }).observe(document.body, { childList: true });
+    </script>
     <script src="assets/js/app.js?v=20261126a"></script>
     <script src="assets/js/app-import.js?v=20261126a"></script>
     <script src="assets/js/app-observer.js?v=20261126a"></script>

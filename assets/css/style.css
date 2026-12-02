@@ -1,6 +1,5 @@
 /* style.css - Hệ thống thiết kế Trang Học Sinh ("Giấy trắng & Mực xanh học đường")
    Light Mode mặc định (#F8FAFC / #FFFFFF / #2563EB) + Dark Mode xám than (#111214 / #181A1F / #3B82F6) */
-@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800;900&family=Outfit:wght@500;600;700;800;900&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap');
 
 :root {
     --font-sans: 'Be Vietnam Pro', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -1516,6 +1515,11 @@ html:not(.dark) body:not(.admin-body):not(.dark) .text-slate-300 {
     color: var(--st-text-secondary) !important;
 }
 
+html:not(.dark) body.student-body:not(.dark) #home-rules-count-text,
+html:not(.dark) body.student-body:not(.dark) #home-player-info-subtitle {
+    color: #475569 !important;
+}
+
 html:not(.dark) body:not(.admin-body):not(.dark) .text-slate-400,
 html:not(.dark) body:not(.admin-body):not(.dark) .text-slate-500 {
     color: var(--st-text-muted) !important;
@@ -2096,6 +2100,7 @@ html:not(.dark) body.student-body .subject-card-icon-box.bg-amber-600\/30 {
     border-color: #FDE68A !important;
 }
 
+html:not(.dark) body.student-body:not(.dark) #home-subject-badge,
 html:not(.dark) body.student-body #home-subjects-grid .text-sky-200,
 html:not(.dark) body.student-body #home-subjects-grid .bg-sky-500\/30 {
     background-color: #EFF6FF !important;
@@ -2125,15 +2130,14 @@ html:not(.dark) body.student-body .folder-card-icon-box {
     box-shadow: none !important;
 }
 
-html:not(.dark) body.student-body .folder-card-count-badge {
+html:not(.dark) body.student-body:not(.dark) .folder-card-count-badge {
     background-color: #FEF9C3 !important;
-    color: #A16207 !important;
+    color: #92400E !important;
     border-color: #FDE047 !important;
 }
 
-html:not(.dark) body.student-body #home-subjects-grid .text-amber-300,
-html:not(.dark) body.student-body #home-subjects-grid .text-amber-400 {
-    color: #D97706 !important;
+html:not(.dark) body.student-body:not(.dark) #home-subjects-grid .text-amber-400 {
+    color: #92400E !important;
 }
 
 html.dark body.student-body .folder-card-icon-box,

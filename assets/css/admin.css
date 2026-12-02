@@ -2977,7 +2977,9 @@ html.dark .nav-item em,body.dark .nav-item em{background:var(--surface-2);color:
 .danger-panel{border-color:rgba(220,38,38,.28)}
 body.dark .danger-panel{background:var(--surface);border-color:rgba(239,68,68,.35)}
 body.dark .broadcast-panel,body.dark .access-hero,body.dark .ai-panel,body.dark .maintenance-panel{background:var(--surface);border-color:var(--line)}
-.button-primary,.button-purple{background:var(--primary);color:#fff;box-shadow:none}
+.button-primary,.button-purple{color:#fff;box-shadow:none}
+.button-primary{background:#2563EB}
+.button-purple{background:var(--primary)}
 .button-primary:hover,.button-purple:hover{background:#1D4ED8;transform:none;box-shadow:none}
 body.dark .button-primary:hover,body.dark .button-purple:hover{background:#2563EB}
 .button-secondary:hover{background:var(--surface-2);border-color:var(--muted)}

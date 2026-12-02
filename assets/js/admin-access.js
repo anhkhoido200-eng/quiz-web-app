@@ -1562,6 +1562,25 @@ window.AdminAccess.configure = function (context) {
             masterLabel.textContent = isLockedHere ? 'Đang khóa vào máy này' : 'Khóa vào máy này';
             masterLabel.classList.toggle('is-active', isLockedHere);
         }
+        const saveMasterBtn = $('save-master-ip');
+        if (saveMasterBtn) {
+            if (isLockedHere) {
+                saveMasterBtn.innerHTML = '<i class="fa-solid fa-lock-open"></i> Mở khóa Master';
+                saveMasterBtn.classList.remove('button-primary');
+                saveMasterBtn.classList.add('button-secondary');
+                saveMasterBtn.setAttribute('aria-pressed', 'true');
+            } else if (masterDev) {
+                saveMasterBtn.innerHTML = '<i class="fa-solid fa-lock"></i> Chuyển khóa sang máy này';
+                saveMasterBtn.classList.add('button-primary');
+                saveMasterBtn.classList.remove('button-secondary');
+                saveMasterBtn.setAttribute('aria-pressed', 'false');
+            } else {
+                saveMasterBtn.innerHTML = '<i class="fa-solid fa-lock"></i> Khóa Master vào máy này';
+                saveMasterBtn.classList.add('button-primary');
+                saveMasterBtn.classList.remove('button-secondary');
+                saveMasterBtn.setAttribute('aria-pressed', 'false');
+            }
+        }
         $('admin-ip-count') && ($('admin-ip-count').textContent = allowed.length);
         $('admin-ip-list') && ($('admin-ip-list').innerHTML = allowed.map((item, idx) => {
             const ip = typeof item === 'string' ? item : (item.ip || '');
@@ -1862,59 +1881,69 @@ window.AdminAccess.configure = function (context) {
         notify(`Đã thu hồi quyền Admin của ${targetName}.`);
     }
     async function toggleMasterIpLock(forceLocked = null) {
-        if (!state.clientIp) return notify('Không xác định được IP hiện tại.', true);
         const myDeviceCode = String(state.deviceCode || localStorage.getItem('quiz_device_machine_code') || '').trim().toUpperCase();
-        if (!myDeviceCode) return notify('Không xác định được mã máy hiện tại.', true);
-
         const currentMasterDev = String(state.adminConfig.masterDeviceCode || '').trim().toUpperCase();
         const shouldLock = forceLocked !== null ? Boolean(forceLocked) : !(currentMasterDev && currentMasterDev === myDeviceCode);
-        if (!shouldLock) {
-            state.adminConfig.masterDeviceCode = '';
+        if (shouldLock) {
+            if (!state.clientIp) return notify('Không xác định được IP hiện tại.', true);
+            if (!myDeviceCode) return notify('Không xác định được mã máy hiện tại.', true);
+        }
+
+        state.adminConfig.allowedIps = Array.isArray(state.adminConfig.allowedIps) ? state.adminConfig.allowedIps : [];
+        const saveMasterBtn = $('save-master-ip');
+        if (saveMasterBtn) saveMasterBtn.disabled = true;
+
+        try {
+            if (!shouldLock) {
+                state.adminConfig.masterDeviceCode = '';
+                state.adminConfig.masterIp = state.clientIp || state.adminConfig.masterIp || '';
+                await saveAdminConfig();
+                renderAccess();
+                notify('Đã mở khóa theo IP mạng (các máy cùng WiFi sẽ nhận diện Admin theo IP).');
+                return;
+            }
+
+            const newMasterToken = `${state.clientIp}-${myDeviceCode}`;
+            const allowedIps = state.adminConfig.allowedIps;
+            const entryDevice = (item) => String(typeof item === 'string' ? item : item?.deviceCode || item?.rawCode || '').trim().toUpperCase();
+            let existingIdx = currentMasterDev ? allowedIps.findIndex((item) => entryDevice(item) === currentMasterDev) : -1;
+            if (existingIdx < 0) existingIdx = allowedIps.findIndex((item) => item?.isMaster);
+            if (existingIdx < 0) existingIdx = allowedIps.findIndex((item) => entryDevice(item) === myDeviceCode);
+            if (existingIdx < 0) {
+                existingIdx = allowedIps.findIndex((item) => typeof item === 'string'
+                    ? item === state.clientIp
+                    : item?.ip === state.clientIp && !item.deviceCode && !item.rawCode && !item.token);
+            }
+            const oldToken = (existingIdx >= 0 && typeof state.adminConfig.allowedIps[existingIdx] === 'object')
+                ? String(state.adminConfig.allowedIps[existingIdx].token || '').trim()
+                : '';
+
+            if (existingIdx >= 0) {
+                const existing = state.adminConfig.allowedIps[existingIdx];
+                state.adminConfig.allowedIps[existingIdx] = typeof existing === 'object'
+                    ? { ...existing, ip: state.clientIp, deviceCode: myDeviceCode, token: newMasterToken, rawCode: myDeviceCode, isMaster: true, name: existing.name || 'Thiết bị Master' }
+                    : { ip: state.clientIp, deviceCode: myDeviceCode, token: newMasterToken, rawCode: myDeviceCode, name: 'Thiết bị Master', isMaster: true };
+            } else {
+                state.adminConfig.allowedIps.push({ ip: state.clientIp, deviceCode: myDeviceCode, token: newMasterToken, rawCode: myDeviceCode, name: 'Thiết bị Master', isMaster: true, addedAt: new Date().toISOString() });
+            }
+
+            // Gỡ token Admin cũ (nếu trước đây lỡ gắn mã máy khác như điện thoại) khỏi danh sách ACCESS_TOKENS
+            if (oldToken && oldToken.toUpperCase() !== newMasterToken.toUpperCase() && Array.isArray(state.tokens)) {
+                const beforeLen = state.tokens.length;
+                state.tokens = state.tokens.filter((t) => !(t.role === 'admin' && String(t.token || '').toUpperCase() === oldToken.toUpperCase()));
+                if (state.tokens.length !== beforeLen) {
+                    try { await saveTokens(); } catch (e) {}
+                }
+            }
+
             state.adminConfig.masterIp = state.clientIp;
+            state.adminConfig.masterDeviceCode = myDeviceCode;
             await saveAdminConfig();
             renderAccess();
-            notify('Đã mở khóa theo IP mạng (các máy cùng WiFi sẽ nhận diện Admin theo IP).');
-            return;
+            notify(`Đã khóa quyền Master Admin vào mã máy ${myDeviceCode}. Điện thoại cùng WiFi sẽ hiển thị như học sinh bình thường.`);
+        } finally {
+            if (saveMasterBtn) saveMasterBtn.disabled = false;
         }
-
-        const newMasterToken = `${state.clientIp}-${myDeviceCode}`;
-        const allowedIps = state.adminConfig.allowedIps;
-        const entryDevice = (item) => String(typeof item === 'string' ? item : item?.deviceCode || item?.rawCode || '').trim().toUpperCase();
-        let existingIdx = currentMasterDev ? allowedIps.findIndex((item) => entryDevice(item) === currentMasterDev) : -1;
-        if (existingIdx < 0) existingIdx = allowedIps.findIndex((item) => item?.isMaster);
-        if (existingIdx < 0) existingIdx = allowedIps.findIndex((item) => entryDevice(item) === myDeviceCode);
-        if (existingIdx < 0) {
-            existingIdx = allowedIps.findIndex((item) => typeof item === 'string'
-                ? item === state.clientIp
-                : item?.ip === state.clientIp && !item.deviceCode && !item.rawCode && !item.token);
-        }
-        const oldToken = (existingIdx >= 0 && typeof state.adminConfig.allowedIps[existingIdx] === 'object')
-            ? String(state.adminConfig.allowedIps[existingIdx].token || '').trim()
-            : '';
-
-        if (existingIdx >= 0) {
-            const existing = state.adminConfig.allowedIps[existingIdx];
-            state.adminConfig.allowedIps[existingIdx] = typeof existing === 'object'
-                ? { ...existing, ip: state.clientIp, deviceCode: myDeviceCode, token: newMasterToken, rawCode: myDeviceCode, isMaster: true, name: existing.name || 'Thiết bị Master' }
-                : { ip: state.clientIp, deviceCode: myDeviceCode, token: newMasterToken, rawCode: myDeviceCode, name: 'Thiết bị Master', isMaster: true };
-        } else {
-            state.adminConfig.allowedIps.push({ ip: state.clientIp, deviceCode: myDeviceCode, token: newMasterToken, rawCode: myDeviceCode, name: 'Thiết bị Master', isMaster: true, addedAt: new Date().toISOString() });
-        }
-
-        // Gỡ token Admin cũ (nếu trước đây lỡ gắn mã máy khác như điện thoại) khỏi danh sách ACCESS_TOKENS
-        if (oldToken && oldToken.toUpperCase() !== newMasterToken.toUpperCase() && Array.isArray(state.tokens)) {
-            const beforeLen = state.tokens.length;
-            state.tokens = state.tokens.filter((t) => !(t.role === 'admin' && String(t.token || '').toUpperCase() === oldToken.toUpperCase()));
-            if (state.tokens.length !== beforeLen) {
-                try { await saveTokens(); } catch (e) {}
-            }
-        }
-
-        state.adminConfig.masterIp = state.clientIp;
-        state.adminConfig.masterDeviceCode = myDeviceCode;
-        await saveAdminConfig();
-        renderAccess();
-        notify(`Đã khóa quyền Master Admin vào mã máy ${myDeviceCode}. Điện thoại cùng WiFi sẽ hiển thị như học sinh bình thường.`);
     }
     async function saveAiIps() {
         const adminToken = getAdminSessionToken();

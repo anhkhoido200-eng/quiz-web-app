@@ -2645,6 +2645,10 @@ class DatabaseService {
                     }
                     if (rpcErr && !this._isMissingRpcError(rpcErr)) throw rpcErr;
                 }
+                if (!adminToken) {
+                    // Public ban checks use public_check_ip_banned; do not enumerate private login rows.
+                    throw Object.assign(new Error('Admin session required'), { silent: true });
+                }
                 const { data, error } = await this.client
                     .from('quiz_logins')
                     .select('id, player_name, ip_address, device_info, status, score_summary, last_active, created_at')
@@ -2671,7 +2675,7 @@ class DatabaseService {
                     });
                 }
             } catch (err) {
-                console.warn("[DatabaseService] Lỗi khi tải danh sách IP bị chặn từ Supabase:", err);
+                if (!err?.silent) console.warn("[DatabaseService] Lỗi khi tải danh sách IP bị chặn từ Supabase:", err);
             }
         }
 
@@ -3204,6 +3208,7 @@ class DatabaseService {
                     }
                     if (rpcErr && !this._isMissingRpcError(rpcErr)) throw rpcErr;
                 }
+                if (!adminToken) throw Object.assign(new Error('Admin session required'), { silent: true });
                 const { data, error } = await this.client
                     .from('quiz_logins')
                     .select('device_info, score_summary')
@@ -3221,7 +3226,7 @@ class DatabaseService {
                     return result;
                 }
             } catch (e) {
-                console.warn("[DatabaseService] Lỗi tải cấu hình Admin IPs:", e);
+                if (!e?.silent) console.warn("[DatabaseService] Lỗi tải cấu hình Admin IPs:", e);
             }
         }
 
@@ -4116,6 +4121,7 @@ class DatabaseService {
                     }
                     if (rpcErr && !this._isMissingRpcError(rpcErr)) throw rpcErr;
                 }
+                if (!adminToken) throw Object.assign(new Error('Admin session required'), { silent: true });
                 const { data, error } = await this.client
                     .from('quiz_logins')
                     .select('status, score_summary')
@@ -4135,7 +4141,7 @@ class DatabaseService {
                     return tokens;
                 }
             } catch (err) {
-                console.warn("[DatabaseService] Lỗi khi tải danh sách access tokens:", err);
+                if (!err?.silent) console.warn("[DatabaseService] Lỗi khi tải danh sách access tokens:", err);
             }
         }
         if (!allowOfflineCache) return [];

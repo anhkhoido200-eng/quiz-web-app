@@ -1791,6 +1791,12 @@ class QuizApp {
 
         // Nếu tất cả các môn đều bị ẩn -> Hiện thông báo "Không có bài nào gần đây"
         if (visibleSubjects.length === 0) {
+            const emptySignature = JSON.stringify({ subjects: [], grade: activeGrade, folder: this.homeOpenFolder || '', selected: this.currentSubject || '' });
+            if (this._homeSubjectsRenderSignature === emptySignature) {
+                this.updateNavbarAndBadge();
+                return;
+            }
+            this._homeSubjectsRenderSignature = emptySignature;
             grid.innerHTML = `
                 <div class="col-span-full py-8 px-4 rounded-2xl bg-slate-900/60 border border-slate-800 text-center space-y-2">
                     <div class="w-12 h-12 rounded-2xl bg-slate-800/80 text-slate-400 flex items-center justify-center mx-auto text-xl border border-slate-700 shadow-sm">
@@ -1821,6 +1827,18 @@ class QuizApp {
         if (this.homeOpenFolder && !activeFolders.has(this.homeOpenFolder)) {
             this.homeOpenFolder = null;
         }
+
+        const renderSignature = JSON.stringify({
+            subjects: visibleSubjects.map((sub) => [sub.key, Number(sub.count) || 0]),
+            grade: activeGrade,
+            folder: this.homeOpenFolder || '',
+            selected: this.currentSubject || ''
+        });
+        if (this._homeSubjectsRenderSignature === renderSignature) {
+            this.updateNavbarAndBadge();
+            return;
+        }
+        this._homeSubjectsRenderSignature = renderSignature;
 
         const fragment = document.createDocumentFragment();
         this._subjectCountCache = this._subjectCountCache || {};

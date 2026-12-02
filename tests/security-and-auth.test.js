@@ -45,6 +45,14 @@ test('khóa Master cập nhật đúng thiết bị khi nhiều Admin dùng chun
   const oldMaster = { ip, deviceCode: 'QM-MASTER1', isMaster: true };
   const writes = [];
   const toggle = { checked: false };
+  const classes = new Set(['button-primary']);
+  const attrs = {};
+  const saveBtn = {
+    innerHTML: '',
+    disabled: false,
+    classList: { add: c => classes.add(c), remove: c => classes.delete(c), contains: c => classes.has(c) },
+    setAttribute: (k, v) => { attrs[k] = v; }
+  };
   const state = {
     deviceCode: 'QM-MASTER2',
     clientIp: ip,
@@ -65,7 +73,7 @@ test('khóa Master cập nhật đúng thiết bị khi nhiều Admin dùng chun
   };
   const access = window.AdminAccess.configure({
     state,
-    $: id => id === 'master-device-lock-toggle' ? toggle : null,
+    $: id => (id === 'master-device-lock-toggle' ? toggle : id === 'save-master-ip' ? saveBtn : null),
     SYSTEM: { admin: 'config' },
     notify() {}
   });
@@ -75,11 +83,17 @@ test('khóa Master cập nhật đúng thiết bị khi nhiều Admin dùng chun
   assert.equal(writes[0].allowedIps[1].deviceCode, state.deviceCode);
   assert.equal(writes[0].masterDeviceCode, state.deviceCode);
   assert.equal(toggle.checked, true);
+  assert.equal(attrs['aria-pressed'], 'true');
+  assert.match(saveBtn.innerHTML, /Mở khóa Master/);
+  assert.equal(saveBtn.disabled, false);
 
   await access.toggleMasterIpLock(false);
   assert.equal(writes[1].masterDeviceCode, '');
   assert.equal(state.adminConfig.masterDeviceCode, '');
   assert.equal(toggle.checked, false);
+  assert.equal(attrs['aria-pressed'], 'false');
+  assert.match(saveBtn.innerHTML, /Khóa Master vào máy này/);
+  assert.equal(saveBtn.disabled, false);
 });
 
 test('các RPC Arena yêu cầu token phiên và dùng IS DISTINCT FROM', () => {
