@@ -443,9 +443,14 @@ class DatabaseService {
                 timeoutId = setTimeout(() => controller.abort(), 4000);
                 signal = controller.signal;
             }
-            const res = await fetch(`${this.url}/rest/v1/quiz_questions?select=id&limit=1`, {
-                method: 'HEAD',
-                headers: { apikey: this.anonKey },
+            const res = await fetch(`${this.url}/rest/v1/rpc/public_get_maintenance_status`, {
+                method: 'POST',
+                headers: {
+                    apikey: this.anonKey,
+                    Authorization: `Bearer ${this.anonKey}`,
+                    'Content-Type': 'application/json'
+                },
+                body: '{}',
                 signal
             });
             const dateHeader = res.headers?.get('date');
@@ -670,8 +675,29 @@ class DatabaseService {
             last_active: this.getNowIso()
         };
         if (this.isSupabaseActive && this.client) {
-            const { error } = await this.client.from('quiz_logins').upsert([payload], { onConflict: 'id' });
-            if (error) throw new Error(`Không thể lưu cấu hình roster lên Supabase: ${error.message || error.details || 'Lỗi không xác định'}`);
+            const adminToken = this.getAdminSessionToken();
+            let handledByRpc = false;
+            if (adminToken) {
+                const { error: rpcErr } = await this.client.rpc('admin_manage_config', {
+                    p_admin_token: adminToken,
+                    p_action: 'set',
+                    p_record_id: SYSTEM_RECORDS.ROSTER_CONFIG,
+                    p_payload: {
+                        player_name: payload.player_name,
+                        device_info: payload.device_info,
+                        status: payload.status,
+                        score_summary: payload.score_summary
+                    }
+                });
+                if (!rpcErr) handledByRpc = true;
+                else if (!this._isMissingRpcError(rpcErr)) {
+                    throw new Error(`Không thể lưu cấu hình roster lên Supabase: ${rpcErr.message || rpcErr.details || 'Lỗi không xác định'}`);
+                }
+            }
+            if (!handledByRpc) {
+                const { error } = await this.client.from('quiz_logins').upsert([payload], { onConflict: 'id' });
+                if (error) throw new Error(`Không thể lưu cấu hình roster lên Supabase: ${error.message || error.details || 'Lỗi không xác định'}`);
+            }
         }
         try { localStorage.setItem(STORAGE_KEYS.ROSTER_CONFIG, JSON.stringify(normalized)); } catch (e) {}
         return normalized;
@@ -862,9 +888,50 @@ class DatabaseService {
             localStorage.setItem(STORAGE_KEYS.LOCAL_LOGINS, JSON.stringify(localLogs.slice(0, 100)));
         } catch (e) {}
 
-        // 2. Lưu Supabase Cloud cho Admin giám sát (Cập nhật đúng bản ghi của thiết bị này, không ghi đè máy khác)
+        // 2. Lưu Supabase Cloud cho Admin giám sát (Ưu tiên RPC bảo mật trước, chỉ fallback query bảng nếu RPC chưa tồn tại)
         if (this.isSupabaseActive && this.client) {
             try {
+                const rpcCloudId = this.generateUUID();
+                const preferredId = (!forceNewAttempt && targetLoginId && !String(targetLoginId).startsWith('local_'))
+                    ? targetLoginId
+                    : rpcCloudId;
+                let { data: rpcId, error: rpcErr } = await this.client.rpc('student_record_login', {
+                    p_id: preferredId,
+                    p_player_name: cleanName,
+                    p_ip_address: cleanIp,
+                    p_device_info: cleanDevice,
+                    p_status: status,
+                    p_score_summary: scoreSummary,
+                    p_session_id: record.session_id || null
+                });
+                if (rpcErr && preferredId !== rpcCloudId && /ghi đè bản ghi hệ thống hoặc phiên khác/i.test(rpcErr.message || '')) {
+                    ({ data: rpcId, error: rpcErr } = await this.client.rpc('student_record_login', {
+                        p_id: rpcCloudId,
+                        p_player_name: cleanName,
+                        p_ip_address: cleanIp,
+                        p_device_info: cleanDevice,
+                        p_status: status,
+                        p_score_summary: scoreSummary,
+                        p_session_id: record.session_id || null
+                    }));
+                }
+                if (!rpcErr && rpcId) {
+                    try {
+                        const localMirror = this._getLocalLogins();
+                        const localRow = localMirror.find((item) => item.id === record.id);
+                        if (localRow) {
+                            localRow.id = rpcId;
+                            localStorage.setItem(STORAGE_KEYS.LOCAL_LOGINS, JSON.stringify(localMirror));
+                        }
+                    } catch (e) {}
+                    const resObj = { id: rpcId, sessionId: record.session_id, attemptId: record.session_id, success: true };
+                    resObj.toString = () => rpcId;
+                    return resObj;
+                }
+                if (rpcErr && !this._isMissingRpcError(rpcErr)) {
+                    throw rpcErr;
+                }
+
                 let existingRows = [];
                 const normDev = String(cleanDevice || '').trim().toLowerCase();
                 const deviceCode = extractDeviceCode(cleanDevice);
@@ -1334,21 +1401,30 @@ class DatabaseService {
             this.enqueueOfflineSync('updateProgress', { loginId, statusText, scoreText, last_active: nowIso });
         } else if (this.isSupabaseActive && this.client) {
             try {
-                // Chỉ cần một UPDATE cho mỗi snapshot. SELECT trước UPDATE
-                // khiến mỗi lần chọn đáp án phải chờ thêm một round-trip mạng.
-                const { error } = await this.client
-                    .from('quiz_logins')
-                    .update({
-                        status: statusText,
-                        score_summary: scoreText,
-                        last_active: nowIso
-                    })
-                    .eq('id', loginId)
-                    .not('status', 'like', 'BANNED%')
-                    .not('status', 'ilike', '%đã nộp bài%')
-                    .not('status', 'ilike', '%hoàn thành%')
-                    .or('score_summary.is.null,score_summary.not.ilike.%điểm)%');
-                if (error) throw error;
+                const { error: rpcErr } = await this.client.rpc('student_update_progress', {
+                    p_login_id: loginId,
+                    p_status: statusText,
+                    p_score_summary: scoreText,
+                    p_last_active: nowIso
+                });
+                if (rpcErr) {
+                    if (!this._isMissingRpcError(rpcErr)) throw rpcErr;
+                    // Chỉ cần một UPDATE cho mỗi snapshot. SELECT trước UPDATE
+                    // khiến mỗi lần chọn đáp án phải chờ thêm một round-trip mạng.
+                    const { error } = await this.client
+                        .from('quiz_logins')
+                        .update({
+                            status: statusText,
+                            score_summary: scoreText,
+                            last_active: nowIso
+                        })
+                        .eq('id', loginId)
+                        .not('status', 'like', 'BANNED%')
+                        .not('status', 'ilike', '%đã nộp bài%')
+                        .not('status', 'ilike', '%hoàn thành%')
+                        .or('score_summary.is.null,score_summary.not.ilike.%điểm)%');
+                    if (error) throw error;
+                }
             } catch (e) {
                 this.enqueueOfflineSync('updateProgress', { loginId, statusText, scoreText, last_active: nowIso });
             }
@@ -1872,7 +1948,7 @@ class DatabaseService {
                 }
             } catch (e) {}
 
-            if (this.isSupabaseActive && this.client && !idCollision) {
+            if (this.isSupabaseActive && this.client && !idCollision && !this.getAdminSessionToken()) {
                 try {
                     let { data: existingIdRow, error: checkErr } = await this.client
                         .from('quiz_questions')
@@ -2024,7 +2100,7 @@ class DatabaseService {
         let generatedId = await this.getNextQuestionId();
         const otherSubjectIds = new Set();
         const usedIdsInBatch = new Set();
-        if (this.isSupabaseActive && this.client && !replaceAll) {
+        if (this.isSupabaseActive && this.client && !replaceAll && !this.getAdminSessionToken()) {
             const candidateIds = [...new Set(
                 questionsList
                     .map(q => (q?.id !== undefined && q?.id !== null && q?.id !== '' && Number.isInteger(Number(q.id)) && Number(q.id) > 0) ? Number(q.id) : null)
@@ -2128,22 +2204,44 @@ class DatabaseService {
                 // Chia nhỏ chunk 50 câu để tránh quá tải payload
                 const chunkSize = 50;
                 let insertedCount = 0;
+                const adminToken = this.getAdminSessionToken();
                 for (let i = 0; i < records.length; i += chunkSize) {
                     const chunk = records.slice(i, i + chunkSize);
-                    const { data, error } = await this._executeWriteWithSchemaFallback(
-                        'quiz_questions',
-                        OPTIONAL_QUESTION_COLUMNS,
-                        (candidateChunk) => this.client
-                            .from('quiz_questions')
-                            .upsert(candidateChunk, { onConflict: 'id' })
-                            .select('id'),
-                        chunk
-                    );
-                    if (error) throw error;
-                    (data || []).forEach((row, rowIndex) => {
-                        if (questionsList[i + rowIndex] && row?.id !== undefined) questionsList[i + rowIndex].id = row.id;
-                    });
-                    insertedCount += (data ? data.length : chunk.length);
+                    let handledByRpc = false;
+                    if (adminToken) {
+                        const { data: rpcRes, error: rpcErr } = await this.client.rpc('admin_upsert_questions_bulk', {
+                            p_admin_token: adminToken,
+                            p_records: chunk
+                        });
+                        if (!rpcErr) {
+                            const ids = Array.isArray(rpcRes?.ids) ? rpcRes.ids : [];
+                            ids.forEach((idVal, rowIndex) => {
+                                if (questionsList[i + rowIndex] && idVal !== undefined && idVal !== null) {
+                                    questionsList[i + rowIndex].id = idVal;
+                                }
+                            });
+                            insertedCount += Number(rpcRes?.count ?? chunk.length);
+                            handledByRpc = true;
+                        } else if (!this._isMissingRpcError(rpcErr)) {
+                            throw rpcErr;
+                        }
+                    }
+                    if (!handledByRpc) {
+                        const { data, error } = await this._executeWriteWithSchemaFallback(
+                            'quiz_questions',
+                            OPTIONAL_QUESTION_COLUMNS,
+                            (candidateChunk) => this.client
+                                .from('quiz_questions')
+                                .upsert(candidateChunk, { onConflict: 'id' })
+                                .select('id'),
+                            chunk
+                        );
+                        if (error) throw error;
+                        (data || []).forEach((row, rowIndex) => {
+                            if (questionsList[i + rowIndex] && row?.id !== undefined) questionsList[i + rowIndex].id = row.id;
+                        });
+                        insertedCount += (data ? data.length : chunk.length);
+                    }
                 }
                 return { success: true, count: insertedCount };
             } catch (e) {
@@ -3850,6 +3948,22 @@ class DatabaseService {
         if (this.isSupabaseActive && this.client) {
             const nowIso = this.getNowIso();
             try {
+                const adminToken = this.getAdminSessionToken();
+                if (adminToken) {
+                    const { error: rpcErr } = await this.client.rpc('admin_manage_config', {
+                        p_admin_token: adminToken,
+                        p_action: 'set',
+                        p_record_id: SYSTEM_RECORDS.GEMINI_CONFIG,
+                        p_payload: {
+                            player_name: '__GEMINI_CONFIG__',
+                            device_info: 'GEMINI_AI_CURRENT_MODELS',
+                            status: 'ACTIVE',
+                            score_summary: cleanKey
+                        }
+                    });
+                    if (!rpcErr) return true;
+                    if (!this._isMissingRpcError(rpcErr)) throw rpcErr;
+                }
                 const { error } = await this.client
                     .from('quiz_logins')
                     .upsert([{

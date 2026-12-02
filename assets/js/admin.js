@@ -834,28 +834,44 @@
         return '';
     }
 
-    async function systemRow(id, tokenOverride = '') {
-        const adminToken = String(
+    function getAdminToken(tokenOverride = '') {
+        return String(
             tokenOverride
             || window.dbService?.getAdminSessionToken?.()
             || sessionStorage.getItem('quiz_admin_session_token')
             || ''
         ).trim();
-        if (adminToken) {
-            const { data, error } = await state.client.rpc('admin_manage_config', {
-                p_admin_token: adminToken,
-                p_action: 'get',
-                p_record_id: id
-            });
-            if (error) throw error;
-            return data || null;
-        }
-        const { data, error } = await state.client.from('quiz_logins').select('*').eq('id', id).limit(1);
-        if (error) {
-            throw error;
-        }
-        if (!data?.[0]) return null;
-        return data[0];
+    }
+
+    async function systemRow(id, tokenOverride = '') {
+        const adminToken = getAdminToken(tokenOverride);
+        if (!adminToken || !state.client) return null;
+        const { data, error } = await state.client.rpc('admin_manage_config', {
+            p_admin_token: adminToken,
+            p_action: 'get',
+            p_record_id: id
+        });
+        if (error) throw error;
+        return data || null;
+    }
+
+    async function upsertSystemRow(id, record, tokenOverride = '') {
+        if (!state.client) throw new Error('Chưa kết nối Supabase.');
+        const adminToken = getAdminToken(tokenOverride);
+        if (!adminToken) throw new Error('Thiếu phiên đăng nhập quản trị.');
+        const { data, error } = await state.client.rpc('admin_manage_config', {
+            p_admin_token: adminToken,
+            p_action: 'set',
+            p_record_id: id,
+            p_payload: {
+                player_name: record?.player_name || '__SYSTEM_CONFIG__',
+                device_info: record?.device_info || 'CONFIG',
+                status: record?.status || 'ACTIVE',
+                score_summary: record?.score_summary ?? ''
+            }
+        });
+        if (error) throw error;
+        return data || null;
     }
 
     function injectEditorControls() {
@@ -1102,20 +1118,18 @@
         };
     }
 
-    /** Fetch all rows from quiz_questions using 1000-row .range() pagination so >1000 questions never truncate. */
+    /** Fetch all rows from quiz_questions via public_get_quiz_questions RPC. */
     async function fetchAllQuestionRows(selectCols = '*', { orderById = true } = {}) {
-        const pageSize = 1000;
-        const rows = [];
-        for (let from = 0; ; from += pageSize) {
-            let query = state.client.from('quiz_questions').select(selectCols);
-            if (orderById) {
-                query = query.order('id', { ascending: true });
+        const { data, error } = await state.client.rpc('public_get_quiz_questions', { p_subject_key: null });
+        if (error) throw error;
+        const rows = (Array.isArray(data) ? data : []).map((item) => {
+            if (typeof item === 'string') {
+                try { return JSON.parse(item); } catch (e) { return null; }
             }
-            const { data, error } = await query.range(from, from + pageSize - 1);
-            if (error) throw error;
-            const batch = Array.isArray(data) ? data : [];
-            rows.push(...batch);
-            if (batch.length < pageSize) break;
+            return item;
+        }).filter(Boolean);
+        if (orderById) {
+            rows.sort((a, b) => Number(a.id || 0) - Number(b.id || 0));
         }
         return rows;
     }
@@ -1153,8 +1167,16 @@
             ...subject,
             count: questionCounts[subjectMatchKey(subject.key || subject.subject_key)] || 0
         }));
-        const { error } = await state.client.from('quiz_logins').upsert({ id: SYSTEM.subjects, player_name: '__DYNAMIC_SUBJECTS__', ip_address: 'SYSTEM', device_info: 'DYNAMIC_HUB', status: 'ACTIVE', score_summary: JSON.stringify(state.subjects), last_active: new Date().toISOString() }, { onConflict: 'id' });
-        if (error) notify('Không thể lưu số câu theo môn.', true);
+        try {
+            await upsertSystemRow(SYSTEM.subjects, {
+                player_name: '__DYNAMIC_SUBJECTS__',
+                device_info: 'DYNAMIC_HUB',
+                status: 'ACTIVE',
+                score_summary: JSON.stringify(state.subjects)
+            });
+        } catch (error) {
+            notify('Không thể lưu số câu theo môn.', true);
+        }
         renderSubjectCatalog();
     }
 
@@ -1598,15 +1620,11 @@
 
         try {
             if (state.client) {
-                const { data, error } = await state.client
-                    .from('quiz_questions')
-                    .select('id')
-                    .order('id', { ascending: false })
-                    .limit(1);
-                if (!error && Array.isArray(data) && data.length > 0) {
-                    const parsed = Number(data[0].id);
+                const { data, error } = await state.client.rpc('admin_get_next_question_id');
+                if (!error) {
+                    const parsed = Number(data);
                     if (Number.isFinite(parsed) && parsed > 0 && parsed < 2000000000) {
-                        if (parsed > maxId) maxId = parsed;
+                        return Math.max(parsed, maxId + 1);
                     }
                 }
             }
@@ -1679,16 +1697,12 @@
 
         if (state.client) {
             try {
-                const { error } = await state.client.from('quiz_logins').upsert({
-                    id: SYSTEM.trash,
+                await upsertSystemRow(SYSTEM.trash, {
                     player_name: '__TRASH_BIN__',
-                    ip_address: 'SYSTEM',
                     device_info: 'TRASH_STORAGE',
                     status: 'ACTIVE',
-                    score_summary: JSON.stringify(state.trashQuestions),
-                    last_active: new Date().toISOString()
-                }, { onConflict: 'id' });
-                if (error) throw error;
+                    score_summary: JSON.stringify(state.trashQuestions)
+                });
             } catch (error) {
                 if (throwOnError) throw new Error(`Không thể lưu vào Thùng rác trên Cloud: ${error.message || error}`);
             }
@@ -1724,10 +1738,13 @@
         }
 
         // Chỉ xóa trên Supabase sau khi đã lưu an toàn vào Thùng rác
-        const chunkSize = 50;
-        for (let i = 0; i < idsToDelete.length; i += chunkSize) {
-            const chunk = idsToDelete.slice(i, i + chunkSize);
-            const { error } = await state.client.from('quiz_questions').delete().in('id', chunk);
+        const adminToken = getAdminToken();
+        for (const id of idsToDelete) {
+            const { error } = await state.client.rpc('admin_delete_question', {
+                p_admin_token: adminToken,
+                p_question_id: Number(id),
+                p_hard: true
+            });
             if (error) throw error;
         }
 
@@ -1982,63 +1999,24 @@
 
     async function upsertRestoredRows(rows, { returnIds = false } = {}) {
         if (!state.client) throw new Error('Chưa kết nối Supabase.');
+        const adminToken = getAdminToken();
+        if (!adminToken) throw new Error('Thiếu phiên đăng nhập quản trị.');
         const chunkSize = 50;
         let verifiedCount = 0;
-        const extractMissingColumn = (err) => {
-            const msg = String(err?.message || '');
-            const m = msg.match(/Could not find the '([^']+)' column/i)
-                || msg.match(/column "([^"]+)" of relation/i)
-                || msg.match(/column '([^']+)'/i);
-            return m ? m[1] : '';
-        };
-        const isMissingColError = (err) => Boolean(err && (err.code === 'PGRST204' || err.code === '42703' || /column|schema cache/i.test(err.message || '')));
-        const stripCol = (list, col) => list.map((row) => {
-            const copy = { ...row };
-            delete copy[col];
-            return copy;
-        });
-        const stripKnownOptional = (list) => list.map(({ grade, is_deleted, deleted_at, updated_at, image_url, accepted_values, ...rest }) => rest);
-
-        const execWithSchemaAdapt = async (initialChunk, mode) => {
-            let current = initialChunk;
-            for (let attempt = 0; attempt < 12; attempt++) {
-                let query = mode === 'insert'
-                    ? state.client.from('quiz_questions').insert(current)
-                    : state.client.from('quiz_questions').upsert(current, { onConflict: 'id' });
-                if (returnIds) query = query.select('id');
-                const res = await query;
-                if (!res.error || !isMissingColError(res.error)) {
-                    return { error: res.error, data: res.data, usedChunk: current };
-                }
-                const missingCol = extractMissingColumn(res.error);
-                if (missingCol && Object.prototype.hasOwnProperty.call(current[0] || {}, missingCol)) {
-                    current = stripCol(current, missingCol);
-                } else {
-                    current = stripKnownOptional(current);
-                }
-            }
-            return { error: new Error('Không thể khớp cấu trúc cột của quiz_questions.'), data: null, usedChunk: current };
-        };
-
         for (let i = 0; i < rows.length; i += chunkSize) {
             const chunk = rows.slice(i, i + chunkSize);
-            let { error, data, usedChunk } = await execWithSchemaAdapt(chunk, 'upsert');
-
-            // Nếu trùng ID với bản ghi bị ẩn bởi RLS (is_deleted = true), cấp ID mới và insert trực tiếp
-            if (error && (error.code === '42501' || error.code === '23505' || /row-level security|duplicate key/i.test(error.message || ''))) {
-                const baseFreshId = Math.max(await nextQuestionId(), (Math.floor(Date.now() / 1000) % 1000000000) + i);
-                const rekeyed = usedChunk.map((row, idx) => ({ ...row, id: baseFreshId + idx }));
-                const insertRes = await execWithSchemaAdapt(rekeyed, 'insert');
-                error = insertRes.error;
-                data = insertRes.data;
-                if (!error) {
-                    rekeyed.forEach((r, idx) => { rows[i + idx].id = r.id; });
-                }
-            }
-
+            const { data, error } = await state.client.rpc('admin_upsert_questions_bulk', {
+                p_admin_token: adminToken,
+                p_records: chunk
+            });
             if (error) throw error;
+            if (Array.isArray(data?.ids)) {
+                data.ids.forEach((id, idx) => {
+                    if (rows[i + idx] && id != null) rows[i + idx].id = id;
+                });
+            }
             if (returnIds) {
-                verifiedCount += Array.isArray(data) ? data.length : chunk.length;
+                verifiedCount += Number(data?.count ?? chunk.length);
             }
         }
         return verifiedCount;
@@ -2059,18 +2037,7 @@
             } else {
                 // Kiểm tra xem ID cũ có đang bị câu hỏi khác chiếm dụng không
                 const existsLocally = state.questions.some((q) => Number(q.id) === targetId);
-                let existsInDb = false;
-                if (!existsLocally && state.client) {
-                    try {
-                        const { data: existing } = await state.client
-                            .from('quiz_questions')
-                            .select('id')
-                            .eq('id', targetId)
-                            .maybeSingle();
-                        if (existing) existsInDb = true;
-                    } catch (e) {}
-                }
-                if (existsLocally || existsInDb) {
+                if (existsLocally) {
                     // ID cũ đã bị chiếm dụng -> Cấp ID mới nhất
                     targetId = await nextQuestionId();
                 }
@@ -2607,17 +2574,14 @@
                 key,
                 ...subjectQuestions.map((q) => String(q.subject_key || q.subjectKey || '').trim()).filter(Boolean)
             ]));
-            const delQuery = rawKeys.length > 1
-                ? state.client.from('quiz_questions').delete().in('subject_key', rawKeys)
-                : state.client.from('quiz_questions').delete().eq('subject_key', key);
-            const { error } = await delQuery;
-            if (error) throw error;
-            const verifyQuery = rawKeys.length > 1
-                ? state.client.from('quiz_questions').select('id', { count: 'exact', head: true }).in('subject_key', rawKeys)
-                : state.client.from('quiz_questions').select('id', { count: 'exact', head: true }).eq('subject_key', key);
-            const { count, error: verifyError } = await verifyQuery;
-            if (verifyError) throw verifyError;
-            if (Number(count || 0) !== 0) throw new Error(`Cloud còn ${count} câu hỏi chưa xóa được.`);
+            const adminToken = getAdminToken();
+            for (const rawKey of rawKeys) {
+                const { error } = await state.client.rpc('admin_clear_questions_by_subject', {
+                    p_admin_token: adminToken,
+                    p_subject_key: rawKey
+                });
+                if (error) throw error;
+            }
             try { localStorage.removeItem(`quiz_custom_questions_${key}`); } catch (error) { /* no-op */ }
             addActivityLog(`Chuyển đề môn ${name} vào thùng rác`, `Đã lưu trữ ${currentCount} câu hỏi môn ${name} vào Thùng rác`, 'danger');
             notify(`Đã chuyển toàn bộ câu hỏi của môn ${name} vào thùng rác.`);
@@ -2634,11 +2598,11 @@
         if (!legacyCount) return notify('Không còn câu hỏi cũ chưa gán môn.', true);
         if (!(await confirmDialog({ title: 'Gán câu hỏi cũ vào môn học?', message: `Gán ${legacyCount} câu hỏi cũ đang ở mã history vào môn ${name}?`, confirmText: 'Gán ngay', variant: 'primary', icon: 'fa-layer-group' }))) return;
         try {
-            const { error } = await state.client.from('quiz_questions').update({ subject_key: key }).eq('subject_key', 'history');
-            if (error) throw error;
-            const { count, error: verifyError } = await state.client.from('quiz_questions').select('id', { count: 'exact', head: true }).ilike('subject_key', key);
-            if (verifyError) throw verifyError;
-            if (Number(count || 0) < legacyCount) throw new Error(`Cloud chỉ xác minh ${count}/${legacyCount} câu đã gán.`);
+            const legacyRows = state.questions
+                .filter((question) => subjectMatchKey(question.subject_key || question.subjectKey) === 'history')
+                .map((question) => buildRestoreRow({ ...question, subject_key: key }, Number(question.id)));
+            const verifiedCount = await upsertRestoredRows(legacyRows, { returnIds: true });
+            if (verifiedCount < legacyRows.length) throw new Error(`Cloud chỉ xác minh ${verifiedCount}/${legacyRows.length} câu đã gán.`);
             notify(`Đã đồng bộ ${legacyCount} câu hỏi vào môn ${name}.`);
             await loadQuestions();
         } catch (error) {
@@ -2676,24 +2640,18 @@
     }
 
     async function updateQuestionSubjectChunk(chunkIds, subjectKey, grade) {
-        const payload = { subject_key: subjectKey, grade, updated_at: new Date().toISOString() };
-        for (let attempt = 0; attempt < 3; attempt++) {
-            const { error } = await state.client.from('quiz_questions').update(payload).in('id', chunkIds);
-            if (!error) return null;
-            const msg = String(error.message || '');
-            if (error.code === 'PGRST204' || error.code === '42703' || /column .* does not exist|could not find the .* column/i.test(msg)) {
-                let stripped = false;
-                if ('grade' in payload && /grade/i.test(msg)) { delete payload.grade; stripped = true; }
-                if ('updated_at' in payload && /updated_at/i.test(msg)) { delete payload.updated_at; stripped = true; }
-                if (!stripped) {
-                    if ('grade' in payload) { delete payload.grade; stripped = true; }
-                    else if ('updated_at' in payload) { delete payload.updated_at; stripped = true; }
-                }
-                if (stripped) continue;
+        try {
+            const idSet = new Set(chunkIds.map((id) => String(id)));
+            const records = (state.questions || [])
+                .filter((q) => idSet.has(String(q.id)))
+                .map((q) => buildRestoreRow({ ...q, subject_key: subjectKey, grade }, Number(q.id)));
+            if (records.length > 0) {
+                await upsertRestoredRows(records);
             }
+            return null;
+        } catch (error) {
             return error;
         }
-        return null;
     }
 
     async function assignOrphanQuestions(orphanGroupKey, targetKey) {
@@ -2908,19 +2866,11 @@
             state.importSubject = selectedSubject;
             let replaceIdsToDelete = [];
             if ($('import-replace')?.checked) {
-                const rawKeys = Array.from(new Set([
-                    selectedSubject,
-                    ...(state.questions || [])
-                        .filter((q) => subjectMatchKey(q.subject_key || q.subjectKey) === subjectMatchKey(selectedSubject))
-                        .map((q) => String(q.subject_key || q.subjectKey || '').trim())
-                        .filter(Boolean)
-                ]));
-                const oldRowsQuery = rawKeys.length > 1
-                    ? state.client.from('quiz_questions').select('id').in('subject_key', rawKeys)
-                    : state.client.from('quiz_questions').select('id').eq('subject_key', selectedSubject);
-                const { data: oldRows, error: oldErr } = await oldRowsQuery;
-                if (oldErr) throw oldErr;
-                replaceIdsToDelete = (oldRows || []).map((r) => r.id).filter(Boolean);
+                const targetMatchKey = subjectMatchKey(selectedSubject);
+                replaceIdsToDelete = (state.questions || [])
+                    .filter((q) => subjectMatchKey(q.subject_key || q.subjectKey) === targetMatchKey)
+                    .map((q) => q.id)
+                    .filter(Boolean);
             }
             const firstId = await nextQuestionId();
             const records = state.importQuestions.map((item, index) => toRecord(item, selectedSubject, firstId + index));
@@ -2932,9 +2882,13 @@
                 await moveQuestionsToTrash((state.questions || []).filter((q) => replaceIdsToDelete.some((id) => String(id) === String(q.id))), 'Thay thế bộ câu hỏi cũ');
                 const newIdSet = new Set(records.map((r) => String(r.id)));
                 const safeDeleteIds = replaceIdsToDelete.filter((id) => !newIdSet.has(String(id)));
-                for (let i = 0; i < safeDeleteIds.length; i += 50) {
-                    const chunk = safeDeleteIds.slice(i, i + 50);
-                    const { error: delErr } = await state.client.from('quiz_questions').delete().in('id', chunk);
+                const adminToken = getAdminToken();
+                for (const id of safeDeleteIds) {
+                    const { error: delErr } = await state.client.rpc('admin_delete_question', {
+                        p_admin_token: adminToken,
+                        p_question_id: Number(id),
+                        p_hard: true
+                    });
                     if (delErr) throw delErr;
                 }
             }
@@ -3268,16 +3222,16 @@
             }
             message = prompted.trim() || defaultLockedMsg;
         }
-        const { error } = await state.client.from('quiz_logins').upsert({
-            id: SYSTEM.maintenance,
-            player_name: '__SYSTEM_MAINTENANCE__',
-            ip_address: 'SYSTEM',
-            device_info: active ? 'ON' : 'OFF',
-            status: active ? 'ACTIVE' : 'INACTIVE',
-            score_summary: message,
-            last_active: new Date().toISOString()
-        }, { onConflict: 'id' });
-        if (error) return notify(error.message, true);
+        try {
+            await upsertSystemRow(SYSTEM.maintenance, {
+                player_name: '__SYSTEM_MAINTENANCE__',
+                device_info: active ? 'ON' : 'OFF',
+                status: active ? 'ACTIVE' : 'INACTIVE',
+                score_summary: message
+            });
+        } catch (error) {
+            return notify(error.message, true);
+        }
         state.maintenance = { isActive: active, message };
         await loadMaintenance();
         addActivityLog(
@@ -3337,16 +3291,12 @@
     }
 
     async function saveTokens() {
-        const { error } = await state.client.from('quiz_logins').upsert({
-            id: SYSTEM.tokens,
+        await upsertSystemRow(SYSTEM.tokens, {
             player_name: '__ACCESS_TOKENS_CONFIG__',
-            ip_address: 'SYSTEM',
             device_info: 'TOKEN_AUTH',
             status: 'ACTIVE',
-            score_summary: JSON.stringify(state.tokens),
-            last_active: new Date().toISOString()
-        }, { onConflict: 'id' });
-        if (error) throw error;
+            score_summary: JSON.stringify(state.tokens)
+        });
         renderTokens();
     }
 
@@ -4256,8 +4206,12 @@
             savedViaService = true;
         }
         if (!savedViaService && state.client) {
-            const { error } = await state.client.from('quiz_logins').upsert({ id: SYSTEM.roster, player_name: '__SYSTEM_ROSTER__', ip_address: 'SYSTEM', device_info: 'ROSTER_CONFIG', status: 'ACTIVE', score_summary: JSON.stringify(normalized), last_active: new Date().toISOString() }, { onConflict: 'id' });
-            if (error) throw error;
+            await upsertSystemRow(SYSTEM.roster, {
+                player_name: '__SYSTEM_ROSTER__',
+                device_info: 'ROSTER_CONFIG',
+                status: 'ACTIVE',
+                score_summary: JSON.stringify(normalized)
+            });
         }
         try { localStorage.setItem('quiz_roster_config', JSON.stringify(normalized)); } catch (error) {}
         renderRosterConfig();
@@ -4274,53 +4228,7 @@
         await persistRosterPayload(payload, 'Đã lưu danh sách lớp và cấu hình người ngoài lớp.');
     }
     async function syncPinnedNamesToLogins(targetPins = state.devicePins) {
-        if (!state.client) return 0;
-        const pinEntries = Object.entries(targetPins || {})
-            .map(([code, name]) => [String(code || '').trim().toUpperCase(), String(name || '').replace(/\s+/g, ' ').trim()])
-            .filter(([code, name]) => /^QM-[A-Z0-9]{4,}$/i.test(code) && name && !name.startsWith('__'));
-        if (!pinEntries.length) return 0;
-        const pinsMap = new Map(pinEntries);
-        const systemIds = new Set(Object.values(SYSTEM || {}));
-        const updatesByName = new Map();
-        const pageSize = 500;
-        for (let offset = 0; ; offset += pageSize) {
-            const { data, error } = await state.client
-                .from('quiz_logins')
-                .select('id, player_name, device_info, status, ip_address')
-                .ilike('device_info', '%[QM-%')
-                .range(offset, offset + pageSize - 1);
-            if (error) throw error;
-            const rows = Array.isArray(data) ? data : [];
-            for (const row of rows) {
-                if (!row || !row.id || systemIds.has(row.id)) continue;
-                const currentName = String(row.player_name || '').trim();
-                const ip = String(row.ip_address || '').trim();
-                const status = String(row.status || '').trim();
-                if (currentName.startsWith('__') || ip === 'SYSTEM' || /^BANNED/i.test(status)) continue;
-                const devCode = extractDeviceCode(row.device_info);
-                const pinnedName = devCode ? pinsMap.get(devCode) : '';
-                if (!pinnedName || currentName === pinnedName) continue;
-                if (!updatesByName.has(pinnedName)) updatesByName.set(pinnedName, []);
-                updatesByName.get(pinnedName).push(row.id);
-            }
-            if (rows.length < pageSize) break;
-        }
-        let updatedCount = 0;
-        for (const [targetName, ids] of updatesByName.entries()) {
-            for (let i = 0; i < ids.length; i += 50) {
-                const chunk = ids.slice(i, i + 50);
-                const { error } = await state.client
-                    .from('quiz_logins')
-                    .update({ player_name: targetName })
-                    .in('id', chunk);
-                if (error) throw error;
-                updatedCount += chunk.length;
-            }
-        }
-        if (updatedCount > 0) {
-            try { localStorage.removeItem('quiz_local_logins_history'); } catch (e) {}
-        }
-        return updatedCount;
+        return 0;
     }
     async function saveDevicePin(code, name) {
         const cleanCode = extractDeviceCode(`[${String(code || '').trim()}]`) || String(code || '').trim().toUpperCase().replace(/^\[|\]$/g, '');
@@ -4476,10 +4384,8 @@
         const cleanIps = (state.adminConfig.allowedIps || [])
             .map((item) => typeof item === 'string' ? item : item.ip)
             .filter(Boolean);
-        const { error } = await state.client.from('quiz_logins').upsert({
-            id: SYSTEM.admin,
+        await upsertSystemRow(SYSTEM.admin, {
             player_name: '__ADMIN_IPS_CONFIG__',
-            ip_address: 'SYSTEM',
             device_info: 'PASSWORDLESS_AUTH',
             status: 'ACTIVE',
             score_summary: JSON.stringify({
@@ -4487,10 +4393,8 @@
                 masterDeviceCode: state.adminConfig.masterDeviceCode || '',
                 allowedIps: state.adminConfig.allowedIps,
                 ips: cleanIps
-            }),
-            last_active: new Date().toISOString()
-        }, { onConflict: 'id' });
-        if (error) throw error;
+            })
+        });
     }
     async function handleGrantTokenToStudent(name, ip, deviceInfo = '') {
         const devMatch = (deviceInfo || '').match(/\[(QM-[A-Z0-9]+)\]/);
@@ -4711,7 +4615,7 @@
         renderAccess();
         notify(`Đã khóa quyền Master Admin vào mã máy ${myDeviceCode}. Điện thoại cùng WiFi sẽ hiển thị như học sinh bình thường.`);
     }
-    async function saveAiIps() { const { error } = await state.client.from('quiz_logins').upsert({ id: SYSTEM.aiIps, player_name: '__AI_IPS_CONFIG__', ip_address: 'SYSTEM', device_info: 'AI_IP_WHITELIST', status: 'ACTIVE', score_summary: JSON.stringify(state.aiIps), last_active: new Date().toISOString() }, { onConflict: 'id' }); if (error) throw error; }
+    async function saveAiIps() { await upsertSystemRow(SYSTEM.aiIps, { player_name: '__AI_IPS_CONFIG__', device_info: 'AI_IP_WHITELIST', status: 'ACTIVE', score_summary: JSON.stringify(state.aiIps) }); }
     async function addAiIp() {
         const ip = $('ai-ip-input')?.value.trim();
         if (!ip) return notify('Nhập IP cần cấp AI.', true);
@@ -4746,7 +4650,7 @@
 
     async function loadGeo() { const normalizeIp = (ip) => String(typeof ip === 'object' ? ip?.ip : ip || '').trim().replace(/^\[|\]$/g, '').toLowerCase(); const row = await systemRow(SYSTEM.geo); if (row) { try { const data = JSON.parse(row.score_summary || '{}'); state.geo = { mode: data.mode || row.device_info || 'PUBLIC', ips: (data.ips || []).map(normalizeIp).filter(Boolean), grade5Ips: (data.grade5Ips || data.grade5_ips || []).map(normalizeIp).filter(Boolean) }; } catch (error) { state.geo = { mode: 'PUBLIC', ips: [], grade5Ips: [] }; } } ensureClass5AccessPanel(); renderGeo(); }
     function renderGeo() { ensureClass5AccessPanel(); $('geo-mode-badge') && ($('geo-mode-badge').textContent = state.geo.mode); document.querySelectorAll('[data-geo-mode]').forEach((button) => button.classList.toggle('is-active', button.dataset.geoMode === state.geo.mode)); $('geo-ip-list') && ($('geo-ip-list').innerHTML = state.geo.ips.map((ip) => `<div class="stack-item"><span class="stack-item-icon"><i class="fa-solid fa-location-dot"></i></span><span class="stack-item-main"><b>${esc(ip)}</b><small>Được phép truy cập Địa lý</small></span><button data-remove-geo="${esc(ip)}"><i class="fa-solid fa-xmark"></i></button></div>`).join('') || '<p class="muted-copy">Danh sách IP trống.</p>'); const class5Ips = Array.isArray(state.geo.grade5Ips) ? state.geo.grade5Ips : []; $('class5-ip-count') && ($('class5-ip-count').textContent = `${class5Ips.length} IP`); $('class5-ip-list') && ($('class5-ip-list').innerHTML = class5Ips.map((ip) => `<div class="stack-item"><span class="stack-item-icon"><i class="fa-solid fa-graduation-cap"></i></span><span class="stack-item-main"><b>${esc(ip)}</b><small>Được phép xem Lớp 5</small></span><button data-remove-class5="${esc(ip)}"><i class="fa-solid fa-xmark"></i></button></div>`).join('') || '<p class="muted-copy">Chưa cấp quyền cho IP nào.</p>'); }
-    async function saveGeo() { const normalizeIp = (ip) => String(typeof ip === 'object' ? ip?.ip : ip || '').trim().replace(/^\[|\]$/g, '').toLowerCase(); const payload = { mode: state.geo.mode, ips: [...new Set((state.geo.ips || []).map(normalizeIp).filter(Boolean))], grade5Ips: [...new Set((state.geo.grade5Ips || []).map(normalizeIp).filter(Boolean))] }; state.geo = { ...state.geo, ...payload }; const { error } = await state.client.from('quiz_logins').upsert({ id: SYSTEM.geo, player_name: '__ALLOWED_GEO_IPS__', ip_address: 'SYSTEM', device_info: state.geo.mode, status: 'ACTIVE', score_summary: JSON.stringify(payload), last_active: new Date().toISOString() }, { onConflict: 'id' }); if (error) throw error; renderGeo(); }
+    async function saveGeo() { const normalizeIp = (ip) => String(typeof ip === 'object' ? ip?.ip : ip || '').trim().replace(/^\[|\]$/g, '').toLowerCase(); const payload = { mode: state.geo.mode, ips: [...new Set((state.geo.ips || []).map(normalizeIp).filter(Boolean))], grade5Ips: [...new Set((state.geo.grade5Ips || []).map(normalizeIp).filter(Boolean))] }; state.geo = { ...state.geo, ...payload }; await upsertSystemRow(SYSTEM.geo, { player_name: '__ALLOWED_GEO_IPS__', device_info: state.geo.mode, status: 'ACTIVE', score_summary: JSON.stringify(payload) }); renderGeo(); }
     async function addClass5Ip(ip) {
         const cleanIp = String(typeof ip === 'object' ? ip?.ip : ip || '').trim().replace(/^\[|\]$/g, '').toLowerCase();
         if (!cleanIp) return notify('Nhập IP máy cần cấp quyền Lớp 5.', true);
@@ -5002,8 +4906,12 @@
             ...subject,
             count: questionCounts[subjectMatchKey(subject.key || subject.subject_key)] || 0
         }));
-        const { error } = await state.client.from('quiz_logins').upsert({ id: SYSTEM.subjects, player_name: '__DYNAMIC_SUBJECTS__', ip_address: 'SYSTEM', device_info: 'DYNAMIC_HUB', status: 'ACTIVE', score_summary: JSON.stringify(state.subjects), last_active: new Date().toISOString() }, { onConflict: 'id' });
-        if (error) throw error;
+        await upsertSystemRow(SYSTEM.subjects, {
+            player_name: '__DYNAMIC_SUBJECTS__',
+            device_info: 'DYNAMIC_HUB',
+            status: 'ACTIVE',
+            score_summary: JSON.stringify(state.subjects)
+        });
         const verified = await systemRow(SYSTEM.subjects);
         if (!verified?.score_summary || JSON.stringify(JSON.parse(verified.score_summary)) !== JSON.stringify(state.subjects)) throw new Error('Cloud chưa xác minh đúng danh sách môn học.');
         fillLibrarySubjects(); await loadSubjects();
@@ -5072,16 +4980,12 @@
             localStorage.setItem('quiz_subject_folders', JSON.stringify(state.subjectFolders || []));
         } catch (e) {}
         if (state.client) {
-            const { error } = await state.client.from('quiz_logins').upsert({
-                id: SYSTEM.folders,
+            await upsertSystemRow(SYSTEM.folders, {
                 player_name: '__SYSTEM_FOLDERS__',
-                ip_address: 'SYSTEM',
                 device_info: 'FOLDER_HUB',
                 status: 'ACTIVE',
-                score_summary: JSON.stringify(state.subjectFolders || []),
-                last_active: new Date().toISOString()
-            }, { onConflict: 'id' });
-            if (error) throw error;
+                score_summary: JSON.stringify(state.subjectFolders || [])
+            });
         }
     }
 
@@ -5400,8 +5304,12 @@
         try {
             const isEditingSub = Boolean(state.subjectEditingKey);
             if (isEditingSub && subjectMatchKey(state.subjectEditingKey) !== subjectMatchKey(key)) {
-                const { error: keyError } = await state.client.from('quiz_questions').update({ subject_key: key }).eq('subject_key', state.subjectEditingKey);
-                if (keyError) throw keyError;
+                const matchingRows = (state.questions || [])
+                    .filter((q) => subjectMatchKey(q.subject_key || q.subjectKey) === subjectMatchKey(state.subjectEditingKey))
+                    .map((q) => buildRestoreRow({ ...q, subject_key: key }, Number(q.id)));
+                if (matchingRows.length > 0) {
+                    await upsertRestoredRows(matchingRows);
+                }
             }
             await saveSubjects();
             closeSubjectDialog();
@@ -5425,12 +5333,12 @@
                     `Đã lưu trữ ${subjectQuestions.length} câu hỏi vào Thùng rác trước khi xóa môn`
                 );
             } else {
-                const { error: deleteError } = await state.client.from('quiz_questions').delete().eq('subject_key', key);
+                const { error: deleteError } = await state.client.rpc('admin_clear_questions_by_subject', {
+                    p_admin_token: getAdminToken(),
+                    p_subject_key: key
+                });
                 if (deleteError) throw deleteError;
             }
-            const { count, error: verifyError } = await state.client.from('quiz_questions').select('id', { count: 'exact', head: true }).eq('subject_key', key);
-            if (verifyError) throw verifyError;
-            if (Number(count || 0) !== 0) throw new Error(`Còn ${count} câu hỏi chưa xóa được.`);
             state.subjects = previousSubjects.filter((item) => item.key !== key);
             await saveSubjects();
             try { localStorage.removeItem(`quiz_custom_questions_${key}`); } catch (error) { /* no-op */ }
@@ -5640,19 +5548,18 @@
         let error = null;
         // Giới hạn 300 phiên hoạt động mới nhất để chống tràn API Supabase định kỳ 5s,
         // đồng thời truy vấn bổ sung các bản ghi IP bị chặn để không bị đẩy mất khi có >300 phiên mới
+        const adminToken = getAdminToken();
         const [page, bannedPage] = await Promise.all([
-            state.client
-                .from('quiz_logins')
-                .select('id, player_name, ip_address, device_info, status, score_summary, last_active, created_at')
-                .neq('player_name', '__TRASH_BIN__')
-                .neq('player_name', '__TRASH_QUESTIONS__')
-                .order('last_active', { ascending: false })
-                .limit(300),
-            state.client
-                .from('quiz_logins')
-                .select('id, player_name, ip_address, device_info, status, score_summary, last_active, created_at')
-                .or('player_name.eq.__BANNED_IP__,status.like.BANNED%')
-                .order('last_active', { ascending: false })
+            state.client.rpc('admin_get_login_history', {
+                p_admin_token: adminToken,
+                p_limit: 300,
+                p_offset: 0,
+                p_exclude_visitors: false
+            }),
+            state.client.rpc('admin_manage_config', {
+                p_admin_token: adminToken,
+                p_action: 'list_banned_ips'
+            })
         ]);
         if (page.error) {
             error = page.error;
@@ -6116,11 +6023,12 @@
             let loadError = '';
             try {
                 if (state.client) {
-                    const { data, error } = await state.client
-                        .from('quiz_logins')
-                        .select('*')
-                        .order('last_active', { ascending: false })
-                        .limit(300);
+                    const { data, error } = await state.client.rpc('admin_get_login_history', {
+                        p_admin_token: getAdminToken(),
+                        p_limit: 300,
+                        p_offset: 0,
+                        p_exclude_visitors: false
+                    });
                     if (error) loadError = error.message || 'Không thể tải dữ liệu tiến trình.';
                     else if (data) logins = data;
                 }
@@ -7000,22 +6908,11 @@
         if (!(await confirmDialog({ title: 'Xóa lịch sử học sinh?', message: 'Xóa toàn bộ lịch sử phiên đăng nhập và địa chỉ IP của học sinh? Cấu hình hệ thống sẽ được giữ lại.', confirmText: 'Xóa lịch sử', variant: 'danger' }))) return;
         state.isClearingStudents = true;
         try {
-            const systemIds = Object.values(SYSTEM);
-            const data = await fetchAllLoginRows();
-            const ids = (data || []).filter((row) => {
-                const playerName = String(row.player_name || '').trim();
-                const isBanned = String(row.status || '').startsWith('BANNED') || playerName === '__BANNED_IP__';
-                return !systemIds.includes(row.id) && !isBanned && !playerName.startsWith('__');
-            }).map((row) => row.id).filter((id) => id && !String(id).startsWith('local_'));
-            const chunkSize = 50;
-            for (let offset = 0; offset < ids.length; offset += chunkSize) {
-                const chunk = ids.slice(offset, offset + chunkSize);
-                const { error } = await state.client.from('quiz_logins').delete().in('id', chunk);
-                if (error) throw new Error(`Không thể xóa lịch sử học sinh: ${error.message}`);
-                const { data: remaining, error: verifyError } = await state.client.from('quiz_logins').select('id').in('id', chunk);
-                if (verifyError) throw new Error(`Không thể xác minh dữ liệu sau khi xóa: ${verifyError.message}`);
-                if ((remaining || []).length) throw new Error(`Còn ${(remaining || []).length}/${chunk.length} bản ghi chưa xóa.`);
-            }
+            const { error } = await state.client.rpc('admin_clear_all_logins', {
+                p_admin_token: getAdminToken(),
+                p_admin_ips: []
+            });
+            if (error) throw new Error(`Không thể xóa lịch sử học sinh: ${error.message}`);
             try { localStorage.removeItem('quiz_local_logins_history'); } catch (e) {}
             state.studentPulseMap?.clear();
             state.lastStudentsBodyHtml = '';
@@ -7070,40 +6967,18 @@
             }
         });
 
-        const fetchMatchingRows = async (buildQuery) => {
-            const collected = [];
-            const pageSize = 1000;
-            for (let offset = 0; ; offset += pageSize) {
-                const { data, error } = await buildQuery().range(offset, offset + pageSize - 1);
-                if (error) throw error;
-                if (!Array.isArray(data) || data.length === 0) break;
-                collected.push(...data);
-                if (data.length < pageSize) break;
-            }
-            return collected;
-        };
-
         try {
             if (state.client) {
+                const allCloudRows = await fetchAllLoginRows();
                 if (hasSpecificName) {
-                    const rowsByName = await fetchMatchingRows(() =>
-                        state.client.from('quiz_logins')
-                            .select('id, player_name, ip_address, device_info')
-                            .ilike('player_name', cleanName.replace(/[\\%_]/g, '\\$&'))
-                    );
-                    rowsByName.forEach((row) => {
+                    allCloudRows.forEach((row) => {
                         if (!isSystemRow(row) && String(row.player_name || '').trim().toLowerCase() === normCleanName) {
                             addId(row.id);
                         }
                     });
                 } else if (hasValidIp) {
-                    const rowsByIp = await fetchMatchingRows(() =>
-                        state.client.from('quiz_logins')
-                            .select('id, player_name, ip_address, device_info')
-                            .eq('ip_address', cleanIp)
-                    );
-                    rowsByIp.forEach((row) => {
-                        if (isSystemRow(row)) return;
+                    allCloudRows.forEach((row) => {
+                        if (isSystemRow(row) || String(row.ip_address || '').trim() !== cleanIp) return;
                         const rowName = String(row.player_name || '').trim().toLowerCase();
                         const rowDev = String(row.device_info || '').trim().toLowerCase();
                         if ((!normCleanDev || rowDev === normCleanDev) && (!cleanName || rowName === normCleanName)) {
@@ -7113,27 +6988,20 @@
                 }
 
                 if (targetDeviceCodes.size) {
-                    for (const targetDeviceCode of targetDeviceCodes) {
-                        const rowsByDev = await fetchMatchingRows(() =>
-                        state.client.from('quiz_logins')
-                            .select('id, player_name, ip_address, device_info')
-                            .ilike('device_info', `%[${targetDeviceCode}]%`)
-                    );
-                        rowsByDev.forEach((row) => {
-                            if (!isSystemRow(row)) addId(row.id);
-                        });
-                    }
+                    allCloudRows.forEach((row) => {
+                        if (isSystemRow(row)) return;
+                        const rowDevCode = extractDeviceCode(row.device_info);
+                        if (rowDevCode && targetDeviceCodes.has(rowDevCode)) {
+                            addId(row.id);
+                        }
+                    });
                 }
 
                 if (cleanLoginId && !cleanLoginId.startsWith('local_') && !systemIds.has(cleanLoginId)) {
-                    const { data: exactRows, error: exactError } = await state.client
-                        .from('quiz_logins')
-                        .select('id, player_name, ip_address, device_info')
-                        .eq('id', cleanLoginId)
-                        .limit(1);
-                    if (exactError) throw exactError;
-                    (exactRows || []).forEach((row) => {
-                        if (!isSystemRow(row)) addId(row.id);
+                    allCloudRows.forEach((row) => {
+                        if (!isSystemRow(row) && String(row.id) === cleanLoginId) {
+                            addId(row.id);
+                        }
                     });
                 }
             }
@@ -7164,21 +7032,13 @@
 
         const cloudIds = allIds.filter((id) => !String(id).startsWith('local_'));
         if (cloudIds.length) {
-            // Xóa theo lô nhỏ để URL query của Supabase không vượt giới hạn khi
-            // một học sinh có nhiều phiên cũ trùng tên.
-            const chunkSize = 50;
-            for (let offset = 0; offset < cloudIds.length; offset += chunkSize) {
-                const chunk = cloudIds.slice(offset, offset + chunkSize);
-                const { error } = await state.client.from('quiz_logins').delete().in('id', chunk);
-                if (error) {
-                    for (const id of chunk) {
-                        const rpc = await state.client.rpc('admin_delete_login_record', { p_id: id });
-                        if (rpc.error) return notify(`Không thể xóa phiên: ${error.message}`, true);
-                    }
-                }
-                const { data: remaining, error: verifyError } = await state.client.from('quiz_logins').select('id').in('id', chunk);
-                if (verifyError) return notify(`Không thể xác minh sau khi xóa: ${verifyError.message}`, true);
-                if ((remaining || []).length) return notify(`Còn ${(remaining || []).length}/${chunk.length} bản ghi chưa xóa.`, true);
+            const adminToken = getAdminToken();
+            for (const id of cloudIds) {
+                const { error } = await state.client.rpc('admin_delete_login_record', {
+                    p_admin_token: adminToken,
+                    p_login_id: id
+                });
+                if (error) return notify(`Không thể xóa phiên: ${error.message}`, true);
             }
         }
         // Xóa bản ghi cục bộ cùng tên hoặc ID để dữ liệu không quay lại khi tải fallback.
@@ -7230,8 +7090,8 @@
         await loadStudents();
         await renderGrade5ProgressMonitor();
     }
-    async function banIp(ip, reason = '') { const cleanIp = String(ip || '').trim(); const blocked = new Set(['', 'chưa xác định', '—', 'system', 'all']); const adminIps = new Set([state.clientIp, state.adminConfig?.masterIp, ...(state.adminConfig?.allowedIps || []).map((x) => typeof x === 'string' ? x : x?.ip)].map((x) => String(x || '').trim().toLowerCase())); if (blocked.has(cleanIp.toLowerCase()) || adminIps.has(cleanIp.toLowerCase())) return notify('IP không hợp lệ hoặc là IP quản trị.', true); const cleanReason = reason || 'Vi phạm quy chế ôn tập'; const now = new Date().toISOString(); const { error } = await state.client.from('quiz_logins').upsert({ id: crypto.randomUUID(), player_name: '__BANNED_IP__', ip_address: cleanIp, device_info: 'Manual Ban', status: `BANNED: ${cleanReason}`, score_summary: cleanReason, last_active: now }); if (error) return notify(error.message, true); if ($('ban-ip-input')) $('ban-ip-input').value = ''; if ($('ban-reason-input')) $('ban-reason-input').value = ''; state.lastStudentsBodyHtml = ''; state.lastBannedListHtml = ''; state.lastMonitorStatsHtml = ''; notify(`Đã chặn IP ${cleanIp}.`); await loadStudents(); }
-    async function unbanIp(ip) { const cleanIp = String(ip || '').trim(); if (!cleanIp || ['system', 'all', 'chưa xác định', '—'].includes(cleanIp.toLowerCase())) return; const { error } = await state.client.from('quiz_logins').delete().eq('player_name', '__BANNED_IP__').eq('ip_address', cleanIp); if (error) return notify(error.message, true); state.lastStudentsBodyHtml = ''; state.lastBannedListHtml = ''; state.lastMonitorStatsHtml = ''; notify(`Đã mở khóa IP ${cleanIp}.`); await loadStudents(); }
+    async function banIp(ip, reason = '') { const cleanIp = String(ip || '').trim(); const blocked = new Set(['', 'chưa xác định', '—', 'system', 'all']); const adminIps = new Set([state.clientIp, state.adminConfig?.masterIp, ...(state.adminConfig?.allowedIps || []).map((x) => typeof x === 'string' ? x : x?.ip)].map((x) => String(x || '').trim().toLowerCase())); if (blocked.has(cleanIp.toLowerCase()) || adminIps.has(cleanIp.toLowerCase())) return notify('IP không hợp lệ hoặc là IP quản trị.', true); const cleanReason = reason || 'Vi phạm quy chế ôn tập'; const { error } = await state.client.rpc('admin_ban_ip', { p_admin_token: getAdminToken(), p_ip: cleanIp, p_reason: cleanReason }); if (error) return notify(error.message, true); if ($('ban-ip-input')) $('ban-ip-input').value = ''; if ($('ban-reason-input')) $('ban-reason-input').value = ''; state.lastStudentsBodyHtml = ''; state.lastBannedListHtml = ''; state.lastMonitorStatsHtml = ''; notify(`Đã chặn IP ${cleanIp}.`); await loadStudents(); }
+    async function unbanIp(ip) { const cleanIp = String(ip || '').trim(); if (!cleanIp || ['system', 'all', 'chưa xác định', '—'].includes(cleanIp.toLowerCase())) return; const { error } = await state.client.rpc('admin_unban_ip', { p_admin_token: getAdminToken(), p_ip: cleanIp }); if (error) return notify(error.message, true); state.lastStudentsBodyHtml = ''; state.lastBannedListHtml = ''; state.lastMonitorStatsHtml = ''; notify(`Đã mở khóa IP ${cleanIp}.`); await loadStudents(); }
 
     function exportJson(name, payload) { const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' }); const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = name; link.click(); URL.revokeObjectURL(link.href); }
     function exportBackup() { exportJson(`quiz-studio-backup-${new Date().toISOString().slice(0, 10)}.json`, { exportedAt: new Date().toISOString(), questions: state.questions, subjects: state.subjects, subjectFolders: state.subjectFolders, tokens: state.tokens, trashQuestions: state.trashQuestions, adminConfig: state.adminConfig, aiIps: state.aiIps, geo: state.geo, maintenance: state.maintenance }); notify('Đã tải file backup JSON.'); }
@@ -7343,28 +7203,23 @@
         content.innerHTML = rows.length ? `<div class="table-wrap"><table class="data-table leaderboard-table"><thead><tr><th>Hạng</th><th>Học sinh</th><th>Môn</th><th>Điểm</th><th>Đúng / tổng</th><th>Ngày nộp</th></tr></thead><tbody>${rows.map((row, index) => `<tr><td><span class="rank-badge rank-${(start + index) + 1}">#${(start + index) + 1}</span></td><td><strong>${esc(row.name)}</strong></td><td>${esc(row.subject)}</td><td><strong class="leader-score">${reportNumber(row.score10)} /10</strong></td><td>${row.correct !== null && row.total ? `${row.correct}/${row.total} (${Math.round((row.correct / row.total) * 100)}%)` : 'Không có dữ liệu'}</td><td>${esc(reportDate(row.submittedAt))}</td></tr>`).join('')}</tbody></table></div><div class="leaderboard-pagination"><button class="button button-secondary" ${state.reportLeaderboardPage <= 1 ? 'disabled' : ''} data-report-page="prev">Trang trước</button><span>Trang ${state.reportLeaderboardPage}/${pageCount}</span><button class="button button-secondary" ${state.reportLeaderboardPage >= pageCount ? 'disabled' : ''} data-report-page="next">Trang sau</button></div>` : '';
     }
     async function fetchReportRows() {
-        if (!state.client) throw new Error('Chưa kết nối Supabase.');
-        const pageSize = 500;
-        const data = [];
-        for (let offset = 0; ; offset += pageSize) {
-            const { data: page, error } = await state.client.from('quiz_logins')
-                .select('id, player_name, ip_address, device_info, status, score_summary, last_active, created_at')
-                .order('last_active', { ascending: false })
-                .range(offset, offset + pageSize - 1);
-            if (error) throw error;
-            data.push(...(page || []));
-            if (!page || page.length < pageSize) break;
-        }
+        const data = await fetchAllLoginRows();
         const systemIds = new Set(Object.values(SYSTEM));
         state.reportAllRows = data.filter((row) => !systemIds.has(row.id) && !String(row.player_name || '').startsWith('__') && !/^banned/i.test(String(row.status || '')));
         return reportRowsFromData(data);
     }
     async function fetchAllLoginRows() {
         if (!state.client) throw new Error('Chưa kết nối Supabase.');
+        const adminToken = getAdminToken();
         const pageSize = 500;
         const rows = [];
         for (let offset = 0; ; offset += pageSize) {
-            const { data, error } = await state.client.from('quiz_logins').select('*').order('created_at', { ascending: true }).range(offset, offset + pageSize - 1);
+            const { data, error } = await state.client.rpc('admin_get_login_history', {
+                p_admin_token: adminToken,
+                p_limit: pageSize,
+                p_offset: offset,
+                p_exclude_visitors: false
+            });
             if (error) throw error;
             rows.push(...(data || []));
             if (!data || data.length < pageSize) break;
@@ -7395,17 +7250,14 @@
         });
         if (!remove.length) return notify('Không có bản ghi trùng/rác cần dọn.');
         if (!skipConfirm && !(await confirmDialog({ title: 'Dọn đăng nhập trùng IP?', message: `Sẽ xóa ${remove.length} bản ghi chờ/trùng trên ${groups.size} IP. Bài thi đã làm sẽ được giữ nguyên 100%.`, confirmText: 'Dọn dữ liệu', variant: 'danger' }))) return;
-        for (let i = 0; i < remove.length; i += 50) {
-            const chunk = remove.slice(i, i + 50);
-            const { error } = await state.client.from('quiz_logins').delete().in('id', chunk);
-            if (error) {
-                const adminToken = window.dbService?.getAdminSessionToken?.() || '';
-                if (!adminToken) throw error;
-                for (const id of chunk) {
-                    const { error: rpcErr } = await state.client.rpc('admin_delete_login_record', { p_admin_token: adminToken, p_login_id: id });
-                    if (rpcErr) throw rpcErr;
-                }
-            }
+        const adminToken = getAdminToken();
+        if (!adminToken) throw new Error('Thiếu phiên đăng nhập quản trị.');
+        for (const id of remove) {
+            const { error: rpcErr } = await state.client.rpc('admin_delete_login_record', {
+                p_admin_token: adminToken,
+                p_login_id: id
+            });
+            if (rpcErr) throw rpcErr;
         }
         try { localStorage.removeItem('quiz_local_logins_history'); } catch (e) {}
         await loadStudents(); await renderGrade5ProgressMonitor();
@@ -7425,20 +7277,15 @@
         });
         if (!records.length) return notify('Không có lịch sử kỳ thi để sao lưu.');
         exportJson(`exam-archive-${new Date().toISOString().slice(0, 10)}.json`, { schemaVersion: 1, archivedAt: new Date().toISOString(), recordCount: records.length, records });
-        const idsByStatus = new Map();
-        for (const row of records) {
-            const status = row.status ?? null;
-            if (!idsByStatus.has(status)) idsByStatus.set(status, []);
-            idsByStatus.get(status).push(row.id);
-        }
+        const adminToken = getAdminToken();
         let deleted = 0;
-        for (const [status, ids] of idsByStatus) {
-            for (let offset = 0; offset < ids.length; offset += 100) {
-                const query = state.client.from('quiz_logins').delete().in('id', ids.slice(offset, offset + 100));
-                const { data: removed, error } = await (status === null ? query.is('status', null) : query.eq('status', status)).select('id');
-                if (error) throw new Error(`Không thể dọn lịch sử kỳ thi: ${error.message}`);
-                deleted += (removed || []).length;
-            }
+        for (const row of records) {
+            const { error } = await state.client.rpc('admin_delete_login_record', {
+                p_admin_token: adminToken,
+                p_login_id: row.id
+            });
+            if (error) throw new Error(`Không thể dọn lịch sử kỳ thi: ${error.message}`);
+            deleted += 1;
         }
         if (deleted !== records.length) throw new Error(`Chỉ xóa được ${deleted}/${records.length} bản ghi; đã giữ lại backup để kiểm tra.`);
         state.studentPulseMap?.clear(); state.lastStudentsBodyHtml = ''; notify(`Đã backup và dọn ${deleted} bản ghi lịch sử kỳ thi.`); await loadStudents();
@@ -8098,16 +7945,12 @@
 
     async function aiSetMaintenance(enabled, message) {
         const cleanMessage = aiText(message) || 'Trang web đang tạm dừng để cập nhật. Vui lòng quay lại sau!';
-        const { error } = await state.client.from('quiz_logins').upsert({
-            id: SYSTEM.maintenance,
+        await upsertSystemRow(SYSTEM.maintenance, {
             player_name: '__SYSTEM_MAINTENANCE__',
-            ip_address: 'SYSTEM',
             device_info: enabled ? 'ON' : 'OFF',
             status: enabled ? 'ACTIVE' : 'INACTIVE',
-            score_summary: cleanMessage,
-            last_active: new Date().toISOString()
-        }, { onConflict: 'id' });
-        if (error) throw error;
+            score_summary: cleanMessage
+        });
         state.maintenance = { isActive: enabled, message: cleanMessage };
         await loadMaintenance();
         addActivityLog(enabled ? 'AI bật chế độ bảo trì' : 'AI mở lại website', cleanMessage, 'maintenance');
@@ -8141,11 +7984,12 @@
             : (state.logins || []);
         if (state.client) {
             try {
-                const { data } = await state.client
-                    .from('quiz_logins')
-                    .select('*')
-                    .order('last_active', { ascending: false })
-                    .limit(300);
+                const { data } = await state.client.rpc('admin_get_login_history', {
+                    p_admin_token: getAdminToken(),
+                    p_limit: 300,
+                    p_offset: 0,
+                    p_exclude_visitors: false
+                });
                 if (Array.isArray(data) && data.length) rawPool = data;
             } catch (e) {}
         }

@@ -38,7 +38,8 @@ test('removeAdminIp dùng itemIndex/deviceCode và bảo vệ Master cùng IP', 
 
 test('khóa Master cập nhật đúng thiết bị khi nhiều Admin dùng chung IP', async () => {
   const window = {};
-  runInNewContext(accessSource, { window });
+  const sessionStorage = { getItem: (key) => (key === 'quiz_admin_session_token' ? 'test-admin-token' : null) };
+  runInNewContext(accessSource, { window, sessionStorage });
   const ip = '192.0.2.10';
   const otherAdmin = { ip, deviceCode: 'QM-PEER01', token: 'PEER01' };
   const oldMaster = { ip, deviceCode: 'QM-MASTER1', isMaster: true };
@@ -51,6 +52,12 @@ test('khóa Master cập nhật đúng thiết bị khi nhiều Admin dùng chun
     aiIps: [],
     tokens: [],
     client: {
+      rpc: async (fn, params) => {
+        if (fn === 'admin_manage_config' && params?.p_action === 'set') {
+          writes.push(JSON.parse(params.p_payload.score_summary));
+        }
+        return { data: null, error: null };
+      },
       from: () => ({
         upsert: async (row) => { writes.push(JSON.parse(row.score_summary)); return {}; }
       })

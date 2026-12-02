@@ -570,7 +570,8 @@
         async refreshLobbyOrLeaderboard() {
             const client = getClient();
             if (!client || !this.room?.id) return;
-            const { data, error } = await client.rpc('arena_get_leaderboard', { p_room_id: this.room.id });
+            const sessionToken = String(this.sessionToken || this.attempt?.active_session_token || window.dbService?.getAdminSessionToken?.() || '').trim();
+            const { data, error } = await client.rpc('arena_get_leaderboard', { p_room_id: this.room.id, p_session_token: sessionToken });
             const lbEl = document.getElementById('arena-lb-rows');
             if (!lbEl) return;
             if (error) {
@@ -1614,7 +1615,7 @@
 
             const adminToken = window.dbService?.getAdminSessionToken?.() || sessionStorage.getItem('quiz_admin_session_token') || null;
             const [{ data: attempts, error: lbErr }, { data: logs, error: logErr }] = await Promise.all([
-                client.rpc('arena_get_leaderboard', { p_room_id: roomId }),
+                client.rpc('arena_get_leaderboard', { p_room_id: roomId, p_session_token: String(adminToken || '').trim() }),
                 rpcWithAdminFallback(client, 'arena_get_audit_logs', { p_room_id: roomId, p_admin_token: adminToken })
             ]);
             if (lbErr || logErr) {

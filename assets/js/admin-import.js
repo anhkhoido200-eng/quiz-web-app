@@ -88,6 +88,41 @@ window.AdminImport.configure = function (context) {
         return { valid: errors.length === 0, errors };
     }
 
+    function getAdminSessionToken() {
+        return String(window.dbService?.getAdminSessionToken?.() || sessionStorage.getItem('quiz_admin_session_token') || '').trim();
+    }
+
+    async function bulkUpsertViaRpc(rows) {
+        const adminToken = getAdminSessionToken();
+        if (!adminToken) return upsertRestoredRows(rows, { returnIds: true });
+        let total = 0;
+        for (let i = 0; i < rows.length; i += 50) {
+            const chunk = rows.slice(i, i + 50);
+            const { data, error } = await state.client.rpc('admin_upsert_questions_bulk', {
+                p_admin_token: adminToken,
+                p_records: chunk
+            });
+            if (error) throw error;
+            total += Number(data?.count ?? chunk.length);
+        }
+        return total;
+    }
+
+    async function hardDeleteQuestionIdsViaRpc(ids) {
+        const adminToken = getAdminSessionToken();
+        if (!adminToken) throw new Error('Thiếu phiên đăng nhập Admin hợp lệ.');
+        for (let i = 0; i < ids.length; i += 20) {
+            const chunk = ids.slice(i, i + 20);
+            const results = await Promise.all(chunk.map((id) => state.client.rpc('admin_delete_question', {
+                p_admin_token: adminToken,
+                p_question_id: Number(id),
+                p_hard: true
+            })));
+            const failed = results.find((res) => res?.error);
+            if (failed?.error) throw failed.error;
+        }
+    }
+
     async function saveImportQuestions() {
         if (state.importSaving) return;
         if (!state.importQuestions.length) { if (restoreImportDraft()) return notify('Đã khôi phục bản nháp câu hỏi. Bấm Lưu vào ngân hàng để tiếp tục.'); return notify(state.importError || 'Chưa có câu hỏi để lưu. Hãy dán JSON hợp lệ rồi bấm Đọc JSON.', true); }
@@ -104,28 +139,31 @@ window.AdminImport.configure = function (context) {
             let insertedIds = [];
             if (replacing) {
                 const rawKeys = Array.from(new Set([selectedSubject, ...(state.questions || []).filter((q) => subjectMatchKey(q.subject_key || q.subjectKey) === subjectMatchKey(selectedSubject)).map((q) => String(q.subject_key || q.subjectKey || '').trim()).filter(Boolean)]));
-                const oldRowsQuery = rawKeys.length > 1 ? state.client.from('quiz_questions').select('*').in('subject_key', rawKeys) : state.client.from('quiz_questions').select('*').eq('subject_key', selectedSubject);
-                const { data: oldRows, error: oldErr } = await oldRowsQuery; if (oldErr) throw oldErr; replaceIdsToDelete = (oldRows || []).map((r) => r.id).filter(Boolean);
-                replaceRows = oldRows || [];
+                const { data: allRows, error: oldErr } = await state.client.rpc('public_get_quiz_questions', { p_subject_key: rawKeys.length > 1 ? null : selectedSubject });
+                if (oldErr) throw oldErr;
+                const rawKeySet = new Set(rawKeys.map((k) => k.toLowerCase()));
+                const oldRows = (Array.isArray(allRows) ? allRows : []).filter((r) => {
+                    const key = String(r?.subject_key || '').trim().toLowerCase();
+                    return rawKeys.length > 1 ? rawKeySet.has(key) : key === selectedSubject.toLowerCase();
+                });
+                replaceIdsToDelete = oldRows.map((r) => r.id).filter(Boolean);
+                replaceRows = oldRows;
             }
             const firstId = await nextQuestionId(); const records = state.importQuestions.map((item, index) => toRecord(item, selectedSubject, firstId + index));
             insertedIds = records.map((record) => record.id).filter(Boolean);
-            const verifiedCount = await upsertRestoredRows(records, { returnIds: true });
+            const verifiedCount = await bulkUpsertViaRpc(records);
             if (verifiedCount < records.length) throw new Error(`Cloud chỉ xác minh ${verifiedCount}/${records.length} câu vừa nhập ở môn ${selectedSubject}.`);
             if (replaceIdsToDelete.length > 0) {
                 await moveQuestionsToTrash((state.questions || []).filter((q) => replaceIdsToDelete.some((id) => String(id) === String(q.id))), 'Thay thế bộ câu hỏi cũ');
                 const newIdSet = new Set(records.map((r) => String(r.id))); const safeDeleteIds = replaceIdsToDelete.filter((id) => !newIdSet.has(String(id)));
-                for (let i = 0; i < safeDeleteIds.length; i += 50) { const { error: delErr } = await state.client.from('quiz_questions').delete().in('id', safeDeleteIds.slice(i, i + 50)); if (delErr) throw delErr; }
+                await hardDeleteQuestionIdsViaRpc(safeDeleteIds);
             }
             addActivityLog('Nạp JSON câu hỏi hàng loạt', `Đã lưu ${records.length} câu vào môn ${subjectName(selectedSubject)}`, 'import'); notify(`Đã lưu và xác minh ${records.length} câu vào môn ${selectedSubject}.`); sessionStorage.removeItem('quiz_import_draft'); closeModal('import-modal'); await loadQuestions();
         } catch (error) {
             let rollbackError = null;
             if (replacing && insertedIds.length > 0 && state.client) {
                 try {
-                    for (let i = 0; i < insertedIds.length; i += 50) {
-                        const { error: rollbackDeleteError } = await state.client.from('quiz_questions').delete().in('id', insertedIds.slice(i, i + 50));
-                        if (rollbackDeleteError) throw rollbackDeleteError;
-                    }
+                    await hardDeleteQuestionIdsViaRpc(insertedIds);
                     if (replaceRows.length > 0) {
                         const rowsToRestore = replaceRows.map((row) => ({
                             ...row,
@@ -133,7 +171,7 @@ window.AdminImport.configure = function (context) {
                             deleted_at: null,
                             deleted_by: null
                         }));
-                        const restoredCount = await upsertRestoredRows(rowsToRestore, { returnIds: true });
+                        const restoredCount = await bulkUpsertViaRpc(rowsToRestore);
                         if (restoredCount < replaceRows.length) throw new Error(`chỉ khôi phục ${restoredCount}/${replaceRows.length} câu cũ`);
                     }
                 } catch (restoreError) {

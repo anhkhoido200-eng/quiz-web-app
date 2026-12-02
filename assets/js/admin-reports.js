@@ -153,13 +153,17 @@
         }
         async function fetchReportRows() {
             if (!state.client) throw new Error('Chưa kết nối Supabase.');
+            const adminToken = String(window.dbService?.getAdminSessionToken?.() || sessionStorage.getItem('quiz_admin_session_token') || '').trim();
+            if (!adminToken) throw new Error('Thiếu phiên đăng nhập Admin hợp lệ.');
             const pageSize = 500;
             const data = [];
             for (let offset = 0; ; offset += pageSize) {
-                const { data: page, error } = await state.client.from('quiz_logins')
-                    .select('id, player_name, ip_address, device_info, status, score_summary, last_active, created_at')
-                    .order('last_active', { ascending: false })
-                    .range(offset, offset + pageSize - 1);
+                const { data: page, error } = await state.client.rpc('admin_get_login_history', {
+                    p_admin_token: adminToken,
+                    p_limit: pageSize,
+                    p_offset: offset,
+                    p_exclude_visitors: false
+                });
                 if (error) throw error;
                 data.push(...(page || []));
                 if (!page || page.length < pageSize) break;

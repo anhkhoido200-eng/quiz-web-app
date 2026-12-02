@@ -39,6 +39,11 @@ window.AdminAccess.configure = function (context) {
         return { token: '', expiresAt: 0 };
     }
 
+    function getAdminSessionToken() {
+        const storageToken = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem('quiz_admin_session_token') : '';
+        return String(window.dbService?.getAdminSessionToken?.() || storageToken || '').trim();
+    }
+
     function hasAdminConfig(config) {
         return Boolean(String(config.masterIp || '').trim() || String(config.masterDeviceCode || '').trim() ||
             (Array.isArray(config.allowedIps) ? config.allowedIps.length : Array.isArray(config.ips) && config.ips.length));
@@ -516,7 +521,8 @@ window.AdminAccess.configure = function (context) {
     }
 
     async function saveTokens() {
-        const adminToken = String(window.dbService?.getAdminSessionToken?.() || sessionStorage.getItem('quiz_admin_session_token') || '').trim();
+        const adminToken = getAdminSessionToken();
+        if (!adminToken) throw new Error('Thiếu phiên đăng nhập Admin hợp lệ.');
         const record = {
             id: SYSTEM.tokens,
             player_name: '__ACCESS_TOKENS_CONFIG__',
@@ -526,18 +532,13 @@ window.AdminAccess.configure = function (context) {
             score_summary: JSON.stringify(state.tokens),
             last_active: new Date().toISOString()
         };
-        if (adminToken) {
-            const { error } = await state.client.rpc('admin_manage_config', {
-                p_admin_token: adminToken,
-                p_action: 'set',
-                p_record_id: SYSTEM.tokens,
-                p_payload: record
-            });
-            if (error) throw error;
-        } else {
-            const { error } = await state.client.from('quiz_logins').upsert(record, { onConflict: 'id' });
-            if (error) throw error;
-        }
+        const { error } = await state.client.rpc('admin_manage_config', {
+            p_admin_token: adminToken,
+            p_action: 'set',
+            p_record_id: SYSTEM.tokens,
+            p_payload: record
+        });
+        if (error) throw error;
         renderTokens();
     }
 
@@ -1456,7 +1457,19 @@ window.AdminAccess.configure = function (context) {
             savedViaService = true;
         }
         if (!savedViaService && state.client) {
-            const { error } = await state.client.from('quiz_logins').upsert({ id: SYSTEM.roster, player_name: '__SYSTEM_ROSTER__', ip_address: 'SYSTEM', device_info: 'ROSTER_CONFIG', status: 'ACTIVE', score_summary: JSON.stringify(normalized), last_active: new Date().toISOString() }, { onConflict: 'id' });
+            const adminToken = getAdminSessionToken();
+            if (!adminToken) throw new Error('Thiếu phiên đăng nhập Admin hợp lệ.');
+            const { error } = await state.client.rpc('admin_manage_config', {
+                p_admin_token: adminToken,
+                p_action: 'set',
+                p_record_id: SYSTEM.roster,
+                p_payload: {
+                    player_name: '__SYSTEM_ROSTER__',
+                    device_info: 'ROSTER_CONFIG',
+                    status: 'ACTIVE',
+                    score_summary: JSON.stringify(normalized)
+                }
+            });
             if (error) throw error;
         }
         try { localStorage.setItem('quiz_roster_config', JSON.stringify(normalized)); } catch (error) {}
@@ -1479,48 +1492,9 @@ window.AdminAccess.configure = function (context) {
             .map(([code, name]) => [String(code || '').trim().toUpperCase(), String(name || '').replace(/\s+/g, ' ').trim()])
             .filter(([code, name]) => /^QM-[A-Z0-9]{4,}$/i.test(code) && name && !name.startsWith('__'));
         if (!pinEntries.length) return 0;
-        const pinsMap = new Map(pinEntries);
-        const systemIds = new Set(Object.values(SYSTEM || {}));
-        const updatesByName = new Map();
-        const pageSize = 500;
-        for (let offset = 0; ; offset += pageSize) {
-            const { data, error } = await state.client
-                .from('quiz_logins')
-                .select('id, player_name, device_info, status, ip_address')
-                .ilike('device_info', '%[QM-%')
-                .range(offset, offset + pageSize - 1);
-            if (error) throw error;
-            const rows = Array.isArray(data) ? data : [];
-            for (const row of rows) {
-                if (!row || !row.id || systemIds.has(row.id)) continue;
-                const currentName = String(row.player_name || '').trim();
-                const ip = String(row.ip_address || '').trim();
-                const status = String(row.status || '').trim();
-                if (currentName.startsWith('__') || ip === 'SYSTEM' || /^BANNED/i.test(status)) continue;
-                const devCode = extractDeviceCode(row.device_info);
-                const pinnedName = devCode ? pinsMap.get(devCode) : '';
-                if (!pinnedName || currentName === pinnedName) continue;
-                if (!updatesByName.has(pinnedName)) updatesByName.set(pinnedName, []);
-                updatesByName.get(pinnedName).push(row.id);
-            }
-            if (rows.length < pageSize) break;
-        }
-        let updatedCount = 0;
-        for (const [targetName, ids] of updatesByName.entries()) {
-            for (let i = 0; i < ids.length; i += 50) {
-                const chunk = ids.slice(i, i + 50);
-                const { error } = await state.client
-                    .from('quiz_logins')
-                    .update({ player_name: targetName })
-                    .in('id', chunk);
-                if (error) throw error;
-                updatedCount += chunk.length;
-            }
-        }
-        if (updatedCount > 0) {
-            try { localStorage.removeItem('quiz_local_logins_history'); } catch (e) {}
-        }
-        return updatedCount;
+        // Bảng quiz_logins đã khóa UPDATE trực tiếp; tên ghim theo mã thiết bị được áp dụng qua devicePins khi đọc.
+        try { localStorage.removeItem('quiz_local_logins_history'); } catch (e) {}
+        return 0;
     }
     async function saveDevicePin(code, name) {
         const cleanCode = extractDeviceCode(`[${String(code || '').trim()}]`) || String(code || '').trim().toUpperCase().replace(/^\[|\]$/g, '');
@@ -1679,23 +1653,27 @@ window.AdminAccess.configure = function (context) {
     }
 
     async function saveAdminConfig() {
+        const adminToken = getAdminSessionToken();
+        if (!adminToken) throw new Error('Thiếu phiên đăng nhập Admin hợp lệ.');
         const cleanIps = (state.adminConfig.allowedIps || [])
             .map((item) => typeof item === 'string' ? item : item.ip)
             .filter(Boolean);
-        const { error } = await state.client.from('quiz_logins').upsert({
-            id: SYSTEM.admin,
-            player_name: '__ADMIN_IPS_CONFIG__',
-            ip_address: 'SYSTEM',
-            device_info: 'PASSWORDLESS_AUTH',
-            status: 'ACTIVE',
-            score_summary: JSON.stringify({
-                masterIp: state.adminConfig.masterIp,
-                masterDeviceCode: state.adminConfig.masterDeviceCode || '',
-                allowedIps: state.adminConfig.allowedIps,
-                ips: cleanIps
-            }),
-            last_active: new Date().toISOString()
-        }, { onConflict: 'id' });
+        const { error } = await state.client.rpc('admin_manage_config', {
+            p_admin_token: adminToken,
+            p_action: 'set',
+            p_record_id: SYSTEM.admin,
+            p_payload: {
+                player_name: '__ADMIN_IPS_CONFIG__',
+                device_info: 'PASSWORDLESS_AUTH',
+                status: 'ACTIVE',
+                score_summary: JSON.stringify({
+                    masterIp: state.adminConfig.masterIp,
+                    masterDeviceCode: state.adminConfig.masterDeviceCode || '',
+                    allowedIps: state.adminConfig.allowedIps,
+                    ips: cleanIps
+                })
+            }
+        });
         if (error) throw error;
     }
     async function handleGrantTokenToStudent(name, ip, deviceInfo = '') {
@@ -1982,7 +1960,22 @@ window.AdminAccess.configure = function (context) {
         renderAccess();
         notify(`Đã khóa quyền Master Admin vào mã máy ${myDeviceCode}. Điện thoại cùng WiFi sẽ hiển thị như học sinh bình thường.`);
     }
-    async function saveAiIps() { const { error } = await state.client.from('quiz_logins').upsert({ id: SYSTEM.aiIps, player_name: '__AI_IPS_CONFIG__', ip_address: 'SYSTEM', device_info: 'AI_IP_WHITELIST', status: 'ACTIVE', score_summary: JSON.stringify(state.aiIps), last_active: new Date().toISOString() }, { onConflict: 'id' }); if (error) throw error; }
+    async function saveAiIps() {
+        const adminToken = getAdminSessionToken();
+        if (!adminToken) throw new Error('Thiếu phiên đăng nhập Admin hợp lệ.');
+        const { error } = await state.client.rpc('admin_manage_config', {
+            p_admin_token: adminToken,
+            p_action: 'set',
+            p_record_id: SYSTEM.aiIps,
+            p_payload: {
+                player_name: '__AI_IPS_CONFIG__',
+                device_info: 'AI_IP_WHITELIST',
+                status: 'ACTIVE',
+                score_summary: JSON.stringify(state.aiIps)
+            }
+        });
+        if (error) throw error;
+    }
     async function addAiIp() {
         const ip = $('ai-ip-input')?.value.trim();
         if (!ip) return notify('Nhập IP cần cấp AI.', true);
@@ -2027,7 +2020,27 @@ window.AdminAccess.configure = function (context) {
 
     async function loadGeo() { const normalizeIp = (ip) => String(typeof ip === 'object' ? ip?.ip : ip || '').trim().replace(/^\[|\]$/g, '').toLowerCase(); const row = await systemRow(SYSTEM.geo); if (row) { try { const data = JSON.parse(row.score_summary || '{}'); state.geo = { mode: data.mode || row.device_info || 'PUBLIC', ips: (data.ips || []).map(normalizeIp).filter(Boolean), grade5Ips: (data.grade5Ips || data.grade5_ips || []).map(normalizeIp).filter(Boolean) }; console.debug('[Quiz Studio Admin] Loaded Grade 5 access config:', { stateGeo: state.geo, raw: data }); } catch (error) { console.warn('[Quiz Studio Admin] Invalid Grade 5 access config:', error.message); } } renderGeo(); }
     function renderGeo() { $('geo-mode-badge') && ($('geo-mode-badge').textContent = state.geo.mode); document.querySelectorAll('[data-geo-mode]').forEach((button) => button.classList.toggle('is-active', button.dataset.geoMode === state.geo.mode)); $('geo-ip-list') && ($('geo-ip-list').innerHTML = state.geo.ips.map((ip) => `<div class="stack-item"><span class="stack-item-icon"><i class="fa-solid fa-location-dot"></i></span><span class="stack-item-main"><b>${esc(ip)}</b><small>Được phép truy cập Địa lý</small></span><button data-remove-geo="${esc(ip)}"><i class="fa-solid fa-xmark"></i></button></div>`).join('') || '<p class="muted-copy">Danh sách IP trống.</p>'); const class5Ips = Array.isArray(state.geo.grade5Ips) ? state.geo.grade5Ips : []; $('class5-ip-count') && ($('class5-ip-count').textContent = `${class5Ips.length} IP`); $('class5-ip-list') && ($('class5-ip-list').innerHTML = class5Ips.map((ip) => `<div class="stack-item"><span class="stack-item-icon"><i class="fa-solid fa-graduation-cap"></i></span><span class="stack-item-main"><b>${esc(ip)}</b><small>Được phép xem Lớp 5</small></span><button data-remove-class5="${esc(ip)}"><i class="fa-solid fa-xmark"></i></button></div>`).join('') || '<p class="muted-copy">Chưa cấp quyền cho IP nào.</p>'); }
-    async function saveGeo() { const normalizeIp = (ip) => String(typeof ip === 'object' ? ip?.ip : ip || '').trim().replace(/^\[|\]$/g, '').toLowerCase(); const payload = { mode: state.geo.mode, ips: [...new Set((state.geo.ips || []).map(normalizeIp).filter(Boolean))], grade5Ips: [...new Set((state.geo.grade5Ips || []).map(normalizeIp).filter(Boolean))] }; state.geo = { ...state.geo, ...payload }; console.debug('[Quiz Studio Admin] Saving Grade 5 access config:', payload); const { error } = await state.client.from('quiz_logins').upsert({ id: SYSTEM.geo, player_name: '__ALLOWED_GEO_IPS__', ip_address: 'SYSTEM', device_info: state.geo.mode, status: 'ACTIVE', score_summary: JSON.stringify(payload), last_active: new Date().toISOString() }, { onConflict: 'id' }); if (error) throw error; renderGeo(); }
+    async function saveGeo() {
+        const adminToken = getAdminSessionToken();
+        if (!adminToken) throw new Error('Thiếu phiên đăng nhập Admin hợp lệ.');
+        const normalizeIp = (ip) => String(typeof ip === 'object' ? ip?.ip : ip || '').trim().replace(/^\[|\]$/g, '').toLowerCase();
+        const payload = { mode: state.geo.mode, ips: [...new Set((state.geo.ips || []).map(normalizeIp).filter(Boolean))], grade5Ips: [...new Set((state.geo.grade5Ips || []).map(normalizeIp).filter(Boolean))] };
+        state.geo = { ...state.geo, ...payload };
+        console.debug('[Quiz Studio Admin] Saving Grade 5 access config:', payload);
+        const { error } = await state.client.rpc('admin_manage_config', {
+            p_admin_token: adminToken,
+            p_action: 'set',
+            p_record_id: SYSTEM.geo,
+            p_payload: {
+                player_name: '__ALLOWED_GEO_IPS__',
+                device_info: state.geo.mode,
+                status: 'ACTIVE',
+                score_summary: JSON.stringify(payload)
+            }
+        });
+        if (error) throw error;
+        renderGeo();
+    }
     async function addClass5Ip(ip) {
         const cleanIp = String(typeof ip === 'object' ? ip?.ip : ip || '').trim().replace(/^\[|\]$/g, '').toLowerCase();
         if (!cleanIp) return notify('Nhập IP máy cần cấp quyền Lớp 5.', true);
@@ -2074,8 +2087,44 @@ window.AdminAccess.configure = function (context) {
         });
     }
 
-    async function banIp(ip, reason = '') { const cleanIp = String(ip || '').trim(); const blocked = new Set(['', 'chưa xác định', '—', 'system', 'all']); const adminIps = new Set([state.clientIp, state.adminConfig?.masterIp, ...(state.adminConfig?.allowedIps || []).map((x) => typeof x === 'string' ? x : x?.ip)].map((x) => String(x || '').trim().toLowerCase())); if (blocked.has(cleanIp.toLowerCase()) || adminIps.has(cleanIp.toLowerCase())) return notify('IP không hợp lệ hoặc là IP quản trị.', true); const cleanReason = reason || 'Vi phạm quy chế ôn tập'; const now = new Date().toISOString(); const { error } = await state.client.from('quiz_logins').upsert({ id: crypto.randomUUID(), player_name: '__BANNED_IP__', ip_address: cleanIp, device_info: 'Manual Ban', status: `BANNED: ${cleanReason}`, score_summary: cleanReason, last_active: now }); if (error) return notify(error.message, true); if ($('ban-ip-input')) $('ban-ip-input').value = ''; if ($('ban-reason-input')) $('ban-reason-input').value = ''; state.lastStudentsBodyHtml = ''; state.lastBannedListHtml = ''; state.lastMonitorStatsHtml = ''; notify(`Đã chặn IP ${cleanIp}.`); await loadStudents(); }
-    async function unbanIp(ip) { const cleanIp = String(ip || '').trim(); if (!cleanIp || ['system', 'all', 'chưa xác định', '—'].includes(cleanIp.toLowerCase())) return; const { error } = await state.client.from('quiz_logins').delete().eq('player_name', '__BANNED_IP__').eq('ip_address', cleanIp); if (error) return notify(error.message, true); state.lastStudentsBodyHtml = ''; state.lastBannedListHtml = ''; state.lastMonitorStatsHtml = ''; notify(`Đã mở khóa IP ${cleanIp}.`); await loadStudents(); }
+    async function banIp(ip, reason = '') {
+        const cleanIp = String(ip || '').trim();
+        const blocked = new Set(['', 'chưa xác định', '—', 'system', 'all']);
+        const adminIps = new Set([state.clientIp, state.adminConfig?.masterIp, ...(state.adminConfig?.allowedIps || []).map((x) => typeof x === 'string' ? x : x?.ip)].map((x) => String(x || '').trim().toLowerCase()));
+        if (blocked.has(cleanIp.toLowerCase()) || adminIps.has(cleanIp.toLowerCase())) return notify('IP không hợp lệ hoặc là IP quản trị.', true);
+        const adminToken = getAdminSessionToken();
+        if (!adminToken) return notify('Thiếu phiên đăng nhập Admin hợp lệ.', true);
+        const cleanReason = reason || 'Vi phạm quy chế ôn tập';
+        const { error } = await state.client.rpc('admin_ban_ip', {
+            p_admin_token: adminToken,
+            p_ip: cleanIp,
+            p_reason: cleanReason
+        });
+        if (error) return notify(error.message, true);
+        if ($('ban-ip-input')) $('ban-ip-input').value = '';
+        if ($('ban-reason-input')) $('ban-reason-input').value = '';
+        state.lastStudentsBodyHtml = '';
+        state.lastBannedListHtml = '';
+        state.lastMonitorStatsHtml = '';
+        notify(`Đã chặn IP ${cleanIp}.`);
+        await loadStudents();
+    }
+    async function unbanIp(ip) {
+        const cleanIp = String(ip || '').trim();
+        if (!cleanIp || ['system', 'all', 'chưa xác định', '—'].includes(cleanIp.toLowerCase())) return;
+        const adminToken = getAdminSessionToken();
+        if (!adminToken) return notify('Thiếu phiên đăng nhập Admin hợp lệ.', true);
+        const { error } = await state.client.rpc('admin_unban_ip', {
+            p_admin_token: adminToken,
+            p_ip: cleanIp
+        });
+        if (error) return notify(error.message, true);
+        state.lastStudentsBodyHtml = '';
+        state.lastBannedListHtml = '';
+        state.lastMonitorStatsHtml = '';
+        notify(`Đã mở khóa IP ${cleanIp}.`);
+        await loadStudents();
+    }
 
     function bindLoginEvents() {
         $('bootstrap-admin')?.addEventListener('click', () => runAction(bootstrapAdmin));
