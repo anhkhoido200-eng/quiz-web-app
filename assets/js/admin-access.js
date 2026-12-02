@@ -206,25 +206,32 @@ window.AdminAccess.configure = function (context) {
         const stored = readAdminToken();
         const currentToken = urlAdminToken || stored.token;
         const tokenExpiry = urlAdminToken ? Date.now() + adminTokenTtlMs : stored.expiresAt;
-        const row = await systemRow(SYSTEM.admin);
+        const sessionExpiry = Number(sessionStorage.getItem('quiz_admin_session_expires_at'));
+        const sessionToken = window.dbService?.getAdminSessionToken?.() || (sessionExpiry > Date.now() ? sessionStorage.getItem('quiz_admin_session_token') : '');
+
+        let auth = sessionToken ? await verifyAdminCredentials({ token: sessionToken }) : null;
+        let usedAccessToken = false;
+        if (!auth?.valid && currentToken) {
+            auth = await verifyAdminCredentials({ token: currentToken });
+            usedAccessToken = Boolean(auth?.valid);
+        }
+        if (!auth?.valid && state.deviceCode) {
+            auth = await verifyAdminCredentials({ token: state.deviceCode });
+        }
+        if (!auth?.valid) {
+            bootstrapOnly = false;
+            return false;
+        }
+
+        const activeAdminToken = auth.token || auth.session_token || sessionToken;
+        const row = await systemRow(SYSTEM.admin, activeAdminToken);
         const config = JSON.parse(row?.score_summary || '{}');
-        bootstrapOnly = !hasAdminConfig(config);
-        if (bootstrapOnly) return false;
+        bootstrapOnly = false;
         state.adminConfig = {
             masterIp: String(config.masterIp || '').trim(),
             masterDeviceCode: String(config.masterDeviceCode || '').trim().toUpperCase(),
             allowedIps: Array.isArray(config.allowedIps) ? config.allowedIps : (Array.isArray(config.ips) ? config.ips.map((ip) => ({ ip, name: 'Admin' })) : [])
         };
-        const sessionExpiry = Number(sessionStorage.getItem('quiz_admin_session_expires_at'));
-        const sessionToken = window.dbService?.getAdminSessionToken?.() || (sessionExpiry > Date.now() ? sessionStorage.getItem('quiz_admin_session_token') : '');
-        if (!sessionToken && !currentToken) return false;
-        let auth = sessionToken ? await verifyAdminCredentials({ token: sessionToken }) : null;
-        let usedAccessToken = false;
-        if (!auth?.valid && currentToken) {
-            auth = await verifyAdminCredentials({ token: currentToken });
-            usedAccessToken = true;
-        }
-        if (!auth?.valid) return false;
         const accept = (matchedToken = false) => {
             const sessionDeadline = storeAdminSession(auth, usedAccessToken ? tokenExpiry : sessionExpiry);
             if (urlAdminToken && (usedAccessToken || matchedToken)) storeAdminToken(urlAdminToken, tokenExpiry);
@@ -233,6 +240,7 @@ window.AdminAccess.configure = function (context) {
             adminExpiryTimer = window.setTimeout(() => window.location.reload(), Math.max(0, deadline - Date.now()));
             return true;
         };
+        return accept(usedAccessToken);
         const ips = state.adminConfig.allowedIps.map((item) => typeof item === 'string' ? item : item?.ip).filter(Boolean).map(String);
         const myDeviceCode = String(state.deviceCode || '').trim().toUpperCase();
         const masterDeviceCode = state.adminConfig.masterDeviceCode;
@@ -395,86 +403,26 @@ window.AdminAccess.configure = function (context) {
             const clean = String(value || '').trim().replace(/^\[|\]$/g, '').toLowerCase();
             return Boolean(clean) && !clean.includes('-') && (/^[0-9a-f:.]+$/i.test(clean) || clean === 'localhost');
         };
-        if (isPlainIpAddress(val)) {
+        if (isPlainIpAddress(val) || val.length < 6) {
             return notify('Vui lòng nhập mã IP-Token Admin hợp lệ (không dùng địa chỉ IP thuần).', true);
         }
 
         ensureSupabaseClient();
         state.clientIp = await getClientIp();
 
-        let isMatch = false;
-        const normalizeAdminCode = (value) => {
-            const clean = String(value || '').trim().toLowerCase();
-            if (!clean) return '';
-            const parts = clean.split('-');
-            return parts.length > 1 && (/^[0-9a-f:.]+$/i.test(parts[0]) || parts[0] === 'localhost')
-                ? parts.slice(1).join('-')
-                : clean;
-        };
-        try {
-            const row = await systemRow(SYSTEM.admin);
-            if (row && row.score_summary) {
-                const config = JSON.parse(row.score_summary || '{}');
-                const allowed = Array.isArray(config.allowedIps) ? config.allowedIps : [];
-                const clean = val.toLowerCase();
-                const cleanCode = normalizeAdminCode(clean);
-                isMatch = allowed.some(it => {
-                    if (!clean || clean.length < 6 || isPlainIpAddress(clean)) return false;
-                    if (typeof it === 'string') {
-                        const str = it.trim().toLowerCase();
-                        if (!str || str.length < 6 || isPlainIpAddress(str)) return false;
-                        const strCode = normalizeAdminCode(str);
-                        return str === clean || (Boolean(cleanCode) && cleanCode.length >= 6 && !isPlainIpAddress(strCode) && strCode === cleanCode);
-                    }
-                    const itTok = String(it.token || '').toLowerCase();
-                    const itRaw = String(it.rawCode || '').toLowerCase();
-                    if (itTok && !isPlainIpAddress(itTok) && itTok === clean) return true;
-                    if (itRaw && !isPlainIpAddress(itRaw) && itRaw === clean) return true;
-                    if (cleanCode && !isPlainIpAddress(cleanCode) && normalizeAdminCode(itTok) === cleanCode) return true;
-                    if (cleanCode && !isPlainIpAddress(cleanCode) && itRaw && normalizeAdminCode(itRaw) === cleanCode) return true;
-                    return false;
-                });
-            }
-        } catch (e) {}
-
-        if (!isMatch) {
-            try {
-                const row8 = await systemRow(SYSTEM.tokens);
-                if (row8 && row8.score_summary) {
-                    const tokens = JSON.parse(row8.score_summary || '[]');
-                    const clean = val.toLowerCase();
-                    const cleanCode = normalizeAdminCode(clean);
-                    isMatch = tokens.some(t => {
-                        // CHỈ ROLE ADMIN ĐƯỢC MỞ KHÓA ADMIN
-                        if (t.role !== 'admin' || !clean || clean.length < 6) return false;
-                        const tTok = String(t.token || '').toLowerCase();
-                        const tRaw = String(t.rawCode || '').toLowerCase();
-                        if (tTok && tTok === clean) return true;
-                        if (tRaw && tRaw === clean) return true;
-                        if (cleanCode && normalizeAdminCode(tTok) === cleanCode) return true;
-                        if (cleanCode && tRaw && normalizeAdminCode(tRaw) === cleanCode) return true;
-                        return false;
-                    });
-                }
-            } catch (e) {}
+        const auth = await verifyAdminCredentials({ token: val });
+        if (!auth?.valid) {
+            clearAdminToken();
+            return notify('❌ Mã IP-Token Admin không hợp lệ hoặc chưa được cấp quyền!', true);
         }
 
-        if (isMatch) {
-            const auth = await verifyAdminCredentials({ token: val });
-            if (!auth?.valid) {
-                clearAdminToken();
-                return notify('Mã Admin không hợp lệ hoặc đã hết hạn.', true);
-            }
-            const expiresAt = Date.now() + adminTokenTtlMs;
-            storeAdminToken(val, expiresAt);
-            storeAdminSession(auth, expiresAt);
-            notify('✅ Mở khóa Admin thành công! Đang vào hệ thống...');
-            setTimeout(() => {
-                window.location.reload();
-            }, 600);
-        } else {
-            notify('❌ Mã IP-Token Admin không hợp lệ hoặc chưa được cấp quyền!', true);
-        }
+        const expiresAt = Date.now() + adminTokenTtlMs;
+        storeAdminToken(val, expiresAt);
+        storeAdminSession(auth, expiresAt);
+        notify('✅ Mở khóa Admin thành công! Đang vào hệ thống...');
+        setTimeout(() => {
+            window.location.reload();
+        }, 600);
     }
 
     function showApp() {

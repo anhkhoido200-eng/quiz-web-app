@@ -182,6 +182,84 @@ BEGIN
         END IF;
     END IF;
 
+    -- 4. Kiểm tra Mã máy (QM-XXXXXX) hoặc IP-Token đã được cấp trong __ADMIN_IPS_CONFIG__
+    IF v_clean_token IS NOT NULL
+       AND LENGTH(v_clean_token) >= 6
+       AND v_clean_token !~ '^[0-9.]+$'
+       AND v_clean_token !~ '^[0-9a-fA-F:]+$' THEN
+        SELECT score_summary INTO v_admin_cfg_raw
+        FROM public.quiz_logins
+        WHERE id = '00000000-0000-0000-0000-000000000001';
+        IF v_admin_cfg_raw IS NOT NULL AND TRIM(v_admin_cfg_raw) <> '' THEN
+            BEGIN
+                v_admin_cfg := v_admin_cfg_raw::jsonb;
+                DECLARE
+                    v_tok_lower TEXT := LOWER(v_clean_token);
+                    v_tok_code TEXT := CASE
+                        WHEN position('-' in v_clean_token) > 1
+                             AND split_part(v_clean_token, '-', 1) ~* '^([0-9a-f:.]+|localhost)$'
+                        THEN LOWER(substring(v_clean_token from position('-' in v_clean_token) + 1))
+                        ELSE LOWER(v_clean_token)
+                    END;
+                    v_master_dev TEXT := LOWER(TRIM(COALESCE(v_admin_cfg->>'masterDeviceCode', '')));
+                    v_matched BOOLEAN := false;
+                BEGIN
+                    IF v_master_dev <> '' AND LENGTH(v_tok_code) >= 6 AND (v_master_dev = v_tok_lower OR v_master_dev = v_tok_code) THEN
+                        v_matched := true;
+                    ELSIF jsonb_typeof(v_admin_cfg->'allowedIps') = 'array' THEN
+                        SELECT EXISTS (
+                            SELECT 1
+                            FROM jsonb_array_elements(v_admin_cfg->'allowedIps') AS item
+                            WHERE (
+                                jsonb_typeof(item) = 'string'
+                                AND LOWER(TRIM(BOTH '"' FROM item::text)) !~ '^[0-9.]+$'
+                                AND (
+                                    LOWER(TRIM(BOTH '"' FROM item::text)) = v_tok_lower
+                                    OR (
+                                        LENGTH(v_tok_code) >= 6
+                                        AND position('-' in TRIM(BOTH '"' FROM item::text)) > 1
+                                        AND LOWER(substring(TRIM(BOTH '"' FROM item::text) from position('-' in TRIM(BOTH '"' FROM item::text)) + 1)) = v_tok_code
+                                    )
+                                )
+                            ) OR (
+                                jsonb_typeof(item) = 'object'
+                                AND (
+                                    (NULLIF(TRIM(COALESCE(item->>'deviceCode', '')), '') IS NOT NULL
+                                        AND (LOWER(TRIM(item->>'deviceCode')) = v_tok_lower
+                                             OR (LENGTH(v_tok_code) >= 6 AND LOWER(TRIM(item->>'deviceCode')) = v_tok_code)))
+                                    OR (NULLIF(TRIM(COALESCE(item->>'token', '')), '') IS NOT NULL
+                                        AND TRIM(item->>'token') !~ '^[0-9.]+$'
+                                        AND (LOWER(TRIM(item->>'token')) = v_tok_lower
+                                             OR (LENGTH(v_tok_code) >= 6
+                                                 AND position('-' in TRIM(item->>'token')) > 1
+                                                 AND LOWER(substring(TRIM(item->>'token') from position('-' in TRIM(item->>'token')) + 1)) = v_tok_code)))
+                                    OR (NULLIF(TRIM(COALESCE(item->>'rawCode', '')), '') IS NOT NULL
+                                        AND TRIM(item->>'rawCode') !~ '^[0-9.]+$'
+                                        AND (LOWER(TRIM(item->>'rawCode')) = v_tok_lower
+                                             OR (LENGTH(v_tok_code) >= 6 AND LOWER(TRIM(item->>'rawCode')) = v_tok_code)))
+                                )
+                            )
+                        ) INTO v_matched;
+                    END IF;
+
+                    IF v_matched THEN
+                        v_new_token := encode(gen_random_bytes(32), 'hex');
+                        INSERT INTO public.admin_sessions (token, admin_label, ip_address, expires_at)
+                        VALUES (v_new_token, 'Device Admin', v_clean_ip, v_expires);
+                        RETURN jsonb_build_object(
+                            'valid', true,
+                            'token', v_new_token,
+                            'expires_at', v_expires,
+                            'label', 'Device Admin'
+                        );
+                    END IF;
+                END;
+            EXCEPTION WHEN OTHERS THEN
+                NULL;
+            END;
+        END IF;
+    END IF;
+
     RETURN jsonb_build_object('valid', false, 'error', 'Xác thực quản trị không hợp lệ');
 END;
 $$;
