@@ -250,6 +250,9 @@ DROP POLICY IF EXISTS "Admin delete quiz_questions" ON public.quiz_questions;
 DROP POLICY IF EXISTS "Authenticated manage quiz_questions" ON public.quiz_questions;
 REVOKE ALL ON TABLE public.quiz_questions FROM anon, authenticated;
 
+CREATE SEQUENCE IF NOT EXISTS public.quiz_questions_id_seq;
+SELECT setval('public.quiz_questions_id_seq', COALESCE((SELECT MAX(id) FROM public.quiz_questions), 0) + 1, false);
+
 CREATE OR REPLACE FUNCTION public.admin_get_next_question_id()
 RETURNS INTEGER
 LANGUAGE SQL
@@ -259,9 +262,6 @@ SET search_path = public, pg_temp
 AS $$
     SELECT nextval('public.quiz_questions_id_seq')::INTEGER;
 $$;
-
-CREATE SEQUENCE IF NOT EXISTS public.quiz_questions_id_seq;
-SELECT setval('public.quiz_questions_id_seq', COALESCE((SELECT MAX(id) FROM public.quiz_questions), 0) + 1, false);
 
 ALTER TABLE public.quiz_questions ADD COLUMN IF NOT EXISTS mode TEXT DEFAULT 'practice';
 
