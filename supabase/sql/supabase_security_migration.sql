@@ -104,7 +104,7 @@ CREATE OR REPLACE FUNCTION public.admin_verify_login(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, pg_temp
+SET search_path = public, extensions, pg_temp
 AS $$
 DECLARE
     v_clean_token TEXT := NULLIF(TRIM(COALESCE(p_admin_token, '')), '');
@@ -202,7 +202,7 @@ CREATE OR REPLACE FUNCTION public.admin_set_password(
 RETURNS BOOLEAN
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, pg_temp
+SET search_path = public, extensions, pg_temp
 AS $$
 BEGIN
     IF NOT public.is_valid_admin_session(p_admin_token) THEN
@@ -220,7 +220,7 @@ END;
 $$;
 
 CREATE OR REPLACE FUNCTION public.admin_bootstrap_password(p_new_password TEXT)
-RETURNS BOOLEAN LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+RETURNS BOOLEAN LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions, pg_temp AS $$
 BEGIN
     IF EXISTS (SELECT 1 FROM public.admin_auth_secrets WHERE id = 'default') THEN
         RAISE EXCEPTION 'Mật khẩu Admin đã được thiết lập; dùng admin_set_password với phiên hợp lệ';
