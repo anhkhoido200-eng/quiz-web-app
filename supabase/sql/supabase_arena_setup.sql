@@ -1011,21 +1011,36 @@ BEGIN
 END;
 $$;
 
-REVOKE EXECUTE ON FUNCTION public.arena_get_wrong_question_stats(TEXT, INTEGER) FROM PUBLIC, anon, authenticated;
+DO $$
+DECLARE
+    fn_sig TEXT;
+BEGIN
+    FOREACH fn_sig IN ARRAY ARRAY[
+        'public.arena_get_wrong_question_stats(TEXT, INTEGER)',
+        'public.arena_get_leaderboard(UUID)',
+        'public.arena_submit_answer(UUID, TEXT, INTEGER, INTEGER, TEXT, INTEGER, JSONB, BOOLEAN)',
+        'public.arena_log_violation(UUID, TEXT, TEXT)',
+        'public.arena_finish_attempt(UUID, TEXT)',
+        'public.arena_create_room(TEXT, TEXT, INTEGER, INTEGER, INTEGER, TEXT, BOOLEAN)',
+        'public.arena_get_audit_logs(UUID)'
+    ]
+    LOOP
+        BEGIN
+            EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC, anon, authenticated', fn_sig);
+        EXCEPTION WHEN undefined_function THEN
+            NULL;
+        END;
+    END LOOP;
+END $$;
+
 REVOKE EXECUTE ON FUNCTION public.arena_get_wrong_question_stats(TEXT, INTEGER, TEXT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.arena_get_wrong_question_stats(TEXT, INTEGER, TEXT) TO anon, authenticated;
-REVOKE EXECUTE ON FUNCTION public.arena_get_leaderboard(UUID) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.arena_get_leaderboard(UUID, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.arena_get_leaderboard(UUID, TEXT) TO anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.arena_get_room_state(UUID, UUID, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.arena_get_room_state(UUID, UUID, TEXT) TO anon, authenticated;
-REVOKE EXECUTE ON FUNCTION public.arena_submit_answer(UUID, TEXT, INTEGER, INTEGER, TEXT, INTEGER, JSONB, BOOLEAN) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.arena_submit_answer(UUID, TEXT, INTEGER, INTEGER, TEXT, INTEGER, JSONB, BOOLEAN, INTEGER) FROM PUBLIC, anon, authenticated;
-REVOKE EXECUTE ON FUNCTION public.arena_log_violation(UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.arena_log_violation(UUID, TEXT, TEXT, JSONB) FROM PUBLIC, anon, authenticated;
-REVOKE EXECUTE ON FUNCTION public.arena_finish_attempt(UUID, TEXT) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.arena_finish_attempt(UUID, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
-REVOKE EXECUTE ON FUNCTION public.arena_create_room(TEXT, TEXT, INTEGER, INTEGER, INTEGER, TEXT, BOOLEAN) FROM PUBLIC, anon, authenticated;
-REVOKE EXECUTE ON FUNCTION public.arena_get_audit_logs(UUID) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.arena_create_room(TEXT, TEXT, INTEGER, INTEGER, INTEGER, TEXT, BOOLEAN, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.arena_get_audit_logs(UUID, TEXT) TO anon, authenticated;
