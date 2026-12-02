@@ -3353,14 +3353,13 @@ class DatabaseService {
      * Kiểm tra nhanh xem IP này có quyền Admin không
      */
     async checkIsAdminIp(ip, deviceCode = "") {
-        const cleanIp = (ip || "").trim();
         const cleanDevice = String(deviceCode || "").trim().toUpperCase();
+        if (!cleanDevice) return false;
         const config = await this.fetchAdminIpsConfig();
-        const masterDevice = String(config.masterDeviceCode || "").trim().toUpperCase();
         const allowed = Array.isArray(config.allowedIps) ? config.allowedIps : [];
 
         const matchesDeviceEntry = (item) => {
-            if (!cleanDevice || !item) return false;
+            if (!item) return false;
             if (typeof item === 'string') return item.trim().toUpperCase() === cleanDevice || item.trim().toUpperCase().endsWith('-' + cleanDevice);
             const itemDev = String(item.deviceCode || "").trim().toUpperCase();
             const itemRaw = String(item.rawCode || "").trim().toUpperCase();
@@ -3368,18 +3367,8 @@ class DatabaseService {
             return itemDev === cleanDevice || itemRaw === cleanDevice || itemTok === cleanDevice || itemTok.endsWith('-' + cleanDevice);
         };
 
-        // Nếu đã khóa quyền Admin theo mã máy Master -> chỉ đúng mã máy đã cấp mới được lên Admin (không cấp chỉ vì trùng WiFi/IP)
-        if (masterDevice) {
-            if (!cleanDevice) return false;
-            if (cleanDevice === masterDevice) return true;
-            return allowed.some(matchesDeviceEntry);
-        }
-
-        if (cleanDevice && allowed.some(matchesDeviceEntry)) return true;
-        if (!cleanIp || cleanIp === "Chưa xác định" || cleanIp === "IP Cục Bộ") return false;
-        if (config.masterIp && config.masterIp === cleanIp) return true;
-        if (Array.isArray(config.ips) && config.ips.includes(cleanIp)) return true;
-        return allowed.some(item => (typeof item === 'string' ? item : item.ip) === cleanIp);
+        // Chỉ nhận diện quyền Admin theo Mã máy đã được cấp, không cấp theo IP dùng chung.
+        return allowed.some(matchesDeviceEntry);
     }
 
     // =========================================================================

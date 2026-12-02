@@ -60,6 +60,14 @@ test('admin.html bỏ nút Khóa Master và app.js chỉ nhận diện Admin the
   ctx.getOrCreateDeviceMachineCode = () => 'QM-ADMIN1';
   ctx.deviceMachineCode = 'QM-ADMIN1';
   assert.equal(hasAdminIpAccess(), true);
+
+  const supaSource = fs.readFileSync(path.join(root, 'assets', 'js', 'supabase.js'), 'utf8');
+  const chkStart = supaSource.indexOf('    async checkIsAdminIp(ip, deviceCode = "") {');
+  const chkEnd = supaSource.indexOf('    // =========================================================================\n    // PHẦN 8:', chkStart);
+  assert.ok(chkStart >= 0 && chkEnd > chkStart, 'thiếu checkIsAdminIp trong supabase.js');
+  const chkBody = supaSource.slice(chkStart, chkEnd).replace(/^\s*async\s+/, 'async function ');
+  assert.equal(chkBody.includes('config.masterIp'), false);
+  assert.equal(chkBody.includes('config.ips.includes(cleanIp)'), false);
 });
 
 test('các RPC Arena yêu cầu token phiên và dùng IS DISTINCT FROM', () => {

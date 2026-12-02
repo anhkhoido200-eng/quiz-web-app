@@ -91,7 +91,10 @@ class QuizApp {
             const cachedToken = _isolateLocalProfile ? '' : this.safeStorageGet('quiz_token_info');
             if (cachedToken) {
                 const parsedToken = JSON.parse(cachedToken);
-                this.tokenInfo = parsedToken && typeof parsedToken === 'object' && !Array.isArray(parsedToken) ? parsedToken : null;
+                // Không khôi phục quyền admin từ cache cũ khi mở trang; phải xác thực trực tiếp theo mã máy/token.
+                this.tokenInfo = (parsedToken && typeof parsedToken === 'object' && !Array.isArray(parsedToken) && parsedToken.role !== 'admin')
+                    ? parsedToken
+                    : null;
             }
             if (_isolateLocalProfile) {
                 ['quiz_admin_token', 'quiz_access_token', 'quiz_token_info', 'quiz_is_admin', 'quiz_admin_authenticated', 'quiz_admin_saved_ip']
@@ -4867,10 +4870,10 @@ class QuizApp {
                     }
                 } catch (e) { }
 
-                // 3. Đồng bộ phân quyền Admin theo IP (bảo lưu nếu đăng nhập bằng Token Admin hợp lệ hoặc đang dùng mật khẩu Master)
+                // 3. Đồng bộ phân quyền Admin chỉ theo Mã máy / Token Admin (không cấp quyền theo IP dùng chung)
                 try {
-                    if (typeof window.dbService.checkIsAdminIp === 'function' && this.clientIp) {
-                        const isIpAdmin = await window.dbService.checkIsAdminIp(this.clientIp, this.getOrCreateDeviceMachineCode());
+                    if (typeof window.dbService.checkIsAdminIp === 'function') {
+                        const isIpAdmin = await window.dbService.checkIsAdminIp('', this.getOrCreateDeviceMachineCode());
                         const hasTokenAdmin = this.hasTokenRole('admin');
                         const hasMasterSession = Boolean(window.dbService?.getAdminSessionToken?.());
                         const isAdmin = Boolean(isIpAdmin || hasTokenAdmin || hasMasterSession);
