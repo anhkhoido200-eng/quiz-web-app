@@ -63,7 +63,7 @@ test('admin.html bỏ nút Khóa Master và app.js chỉ nhận diện Admin the
 
   const supaSource = fs.readFileSync(path.join(root, 'assets', 'js', 'supabase.js'), 'utf8');
   const chkStart = supaSource.indexOf('    async checkIsAdminIp(ip, deviceCode = "") {');
-  const chkEnd = supaSource.indexOf('    // =========================================================================\n    // PHẦN 8:', chkStart);
+  const chkEnd = supaSource.indexOf('// PHẦN 8:', chkStart);
   assert.ok(chkStart >= 0 && chkEnd > chkStart, 'thiếu checkIsAdminIp trong supabase.js');
   const chkBody = supaSource.slice(chkStart, chkEnd).replace(/^\s*async\s+/, 'async function ');
   assert.equal(chkBody.includes('config.masterIp'), false);
