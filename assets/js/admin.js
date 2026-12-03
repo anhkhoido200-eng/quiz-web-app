@@ -2992,7 +2992,7 @@
                 method: 'POST',
                 headers,
                 body: JSON.stringify({
-                    model: 'gemini-3-flash-preview',
+                    model: 'gemini-2.5-flash',
                     contents: [{ parts: [{ text: 'Reply only with OK.' }] }],
                     generationConfig: { temperature: 0, maxOutputTokens: 4 }
                 })
@@ -8483,7 +8483,7 @@
                 method: 'POST',
                 headers,
                 body: JSON.stringify({
-                    model: 'gemini-3-flash-preview',
+                    model: 'gemini-2.5-flash',
                     systemInstruction,
                     contents,
                     generationConfig: { temperature: 0.35, maxOutputTokens: 2048 }

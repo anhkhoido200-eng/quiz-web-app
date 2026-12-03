@@ -2,21 +2,25 @@
  * Vercel Serverless Function: /api/gemini
  * Proxies Gemini API requests server-side using process.env.GEMINI_API_KEY.
  */
-const DEFAULT_MODEL = 'gemini-2.5-flash';
-const ALLOWED_MODELS = new Set([
+const STABLE_MODEL_PRIORITY = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest'];
+const DEFAULT_MODELS = [
     'gemini-2.5-flash',
     'gemini-2.0-flash',
+    'gemini-flash-latest',
     'gemini-flash-lite-latest',
-    'gemini-3.1-flash-lite-preview',
-    'gemini-flash-latest'
-]);
-const FALLBACK_MODELS = [
-    'gemini-2.5-flash',
-    'gemini-2.0-flash',
-    'gemini-flash-lite-latest',
-    'gemini-3.1-flash-lite-preview',
-    'gemini-flash-latest'
 ];
+const configuredModels = String(process.env.GEMINI_MODELS || '').split(',').map((model) => model.trim()).filter(Boolean);
+const MODEL_LIST = [...new Set(configuredModels.length ? configuredModels : DEFAULT_MODELS)]
+    .sort((a, b) => {
+        const aPriority = STABLE_MODEL_PRIORITY.indexOf(a);
+        const bPriority = STABLE_MODEL_PRIORITY.indexOf(b);
+        const aRank = aPriority < 0 ? STABLE_MODEL_PRIORITY.length : aPriority;
+        const bRank = bPriority < 0 ? STABLE_MODEL_PRIORITY.length : bPriority;
+        return aRank - bRank;
+    });
+const DEFAULT_MODEL = MODEL_LIST[0] || 'gemini-2.5-flash';
+const ALLOWED_MODELS = new Set(MODEL_LIST);
+const FALLBACK_MODELS = MODEL_LIST;
 const MODEL_TIMEOUT_MS = 6000;
 const MAX_MODEL_ATTEMPTS = 2;
 const MAX_BODY_BYTES = 65536;
@@ -221,7 +225,14 @@ module.exports = async function handler(req, res) {
             payload.generationConfig = generationConfig;
         }
 
-        const candidateModels = [...new Set([model, ...FALLBACK_MODELS])].slice(0, MAX_MODEL_ATTEMPTS);
+        const candidateModels = [...new Set([model, ...FALLBACK_MODELS])]
+            .sort((a, b) => {
+                const aPriority = STABLE_MODEL_PRIORITY.indexOf(a);
+                const bPriority = STABLE_MODEL_PRIORITY.indexOf(b);
+                return (aPriority < 0 ? STABLE_MODEL_PRIORITY.length : aPriority)
+                    - (bPriority < 0 ? STABLE_MODEL_PRIORITY.length : bPriority);
+            })
+            .slice(0, MAX_MODEL_ATTEMPTS);
 
         let finalData = null;
         let finalModel = model;

@@ -28,6 +28,10 @@ const STORAGE_KEYS = {
     ROSTER_CONFIG: 'quiz_roster_config'
 };
 
+function quizWarn(context, err) {
+    console.warn('[quiz-web-app]', context, err?.message || err);
+}
+
 // Cấu hình mặc định của dự án Supabase Cloud
 const DEFAULT_SUPABASE_CONFIG = {
     url: "https://qotfikuiwmruicsvsbgq.supabase.co",
@@ -466,6 +470,7 @@ class DatabaseService {
                 }
             }
         } catch (e) {
+            quizWarn('sync Supabase server clock', e);
         } finally {
             if (timeoutId) clearTimeout(timeoutId);
         }
@@ -562,9 +567,11 @@ class DatabaseService {
                     };
                 }
                 if (error && !this._isMissingRpcError(error)) {
+                    quizWarn('admin authentication RPC response', error);
                     return { valid: false, error: error.message || 'Xác thực quản trị thất bại.' };
                 }
             } catch (err) {
+                quizWarn('admin authentication RPC', err);
                 return { valid: false, error: err?.message || 'Lỗi kết nối xác thực quản trị.' };
             }
         }
@@ -589,7 +596,7 @@ class DatabaseService {
         if (this.isSupabaseActive && this.client && token) {
             try {
                 await this.client.rpc('admin_logout', { p_admin_token: token });
-            } catch (e) {}
+            } catch (e) { quizWarn('admin logout RPC', e); }
         }
     }
 
@@ -644,22 +651,22 @@ class DatabaseService {
             try {
                 const { data, error } = await this.client.rpc('public_get_roster_config');
                 if (!error && data !== null && data !== undefined) raw = typeof data === 'string' ? JSON.parse(data) : data;
-            } catch (e) {}
+            } catch (e) { quizWarn('fetch roster config RPC', e); }
             if (!raw) {
                 try {
                     const { data, error } = await this.client.from('quiz_logins').select('score_summary').eq('id', SYSTEM_RECORDS.ROSTER_CONFIG).maybeSingle();
                     if (!error && data?.score_summary) raw = JSON.parse(data.score_summary);
-                } catch (e) {}
+                } catch (e) { quizWarn('fetch roster config fallback', e); }
             }
         }
         if (!raw) {
             try {
                 const cached = localStorage.getItem(STORAGE_KEYS.ROSTER_CONFIG);
                 if (cached) raw = JSON.parse(cached);
-            } catch (e) {}
+            } catch (e) { quizWarn('load cached roster config', e); }
         }
         const normalized = normalizeRosterConfig(raw);
-        try { localStorage.setItem(STORAGE_KEYS.ROSTER_CONFIG, JSON.stringify(normalized)); } catch (e) {}
+        try { localStorage.setItem(STORAGE_KEYS.ROSTER_CONFIG, JSON.stringify(normalized)); } catch (e) { quizWarn('cache roster config', e); }
         return normalized;
     }
 
@@ -699,7 +706,7 @@ class DatabaseService {
                 if (error) throw new Error(`Không thể lưu cấu hình roster lên Supabase: ${error.message || error.details || 'Lỗi không xác định'}`);
             }
         }
-        try { localStorage.setItem(STORAGE_KEYS.ROSTER_CONFIG, JSON.stringify(normalized)); } catch (e) {}
+        try { localStorage.setItem(STORAGE_KEYS.ROSTER_CONFIG, JSON.stringify(normalized)); } catch (e) { quizWarn('save roster config cache', e); }
         return normalized;
     }
 
@@ -746,7 +753,7 @@ class DatabaseService {
                 });
                 if (changed) localStorage.setItem(STORAGE_KEYS.LOCAL_LOGINS, JSON.stringify(localLogs));
             }
-        } catch (e) {}
+        } catch (e) { quizWarn('update local device history', e); }
         return { ok: true, updatedCount };
     }
 
@@ -757,7 +764,7 @@ class DatabaseService {
         if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
             try {
                 return crypto.randomUUID();
-            } catch (e) {}
+            } catch (e) { quizWarn('mirror RPC login id locally', e); }
         }
         return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
             const r = Math.random() * 16 | 0;
@@ -890,7 +897,7 @@ class DatabaseService {
                 localLogs.unshift(record);
             }
             localStorage.setItem(STORAGE_KEYS.LOCAL_LOGINS, JSON.stringify(localLogs.slice(0, 100)));
-        } catch (e) {}
+        } catch (e) { quizWarn('save local login record', e); }
 
         // 2. Lưu Supabase Cloud cho Admin giám sát (Ưu tiên RPC bảo mật trước, chỉ fallback query bảng nếu RPC chưa tồn tại)
         if (this.isSupabaseActive && this.client) {
@@ -927,7 +934,7 @@ class DatabaseService {
                             localRow.id = rpcId;
                             localStorage.setItem(STORAGE_KEYS.LOCAL_LOGINS, JSON.stringify(localMirror));
                         }
-                    } catch (e) {}
+                    } catch (e) { quizWarn('mirror Supabase login id locally', e); }
                     const resObj = { id: rpcId, sessionId: record.session_id, attemptId: record.session_id, success: true };
                     resObj.toString = () => rpcId;
                     return resObj;
@@ -1140,7 +1147,7 @@ class DatabaseService {
                     return resObj;
                 }
             } catch (err) {
-                console.warn("[DatabaseService] Lỗi ghi nhận đăng nhập lên Supabase:", err);
+                quizWarn('record login via Supabase RPC/query', err);
             }
         }
 

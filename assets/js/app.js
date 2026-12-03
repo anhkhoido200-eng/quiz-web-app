@@ -4,6 +4,10 @@
  * Xuất điểm Excel, Bảng xếp hạng Top 10, Chế độ bảo trì, Luyện tập vs Thi thử.
  */
 
+function quizWarn(context, err) {
+    console.warn('[quiz-web-app]', context, err?.message || err);
+}
+
 class QuizApp {
     constructor() {
         // Môn học & Đa môn học động (Ghi nhớ môn đã chọn gần nhất)
@@ -100,7 +104,7 @@ class QuizApp {
                 ['quiz_admin_token', 'quiz_access_token', 'quiz_token_info', 'quiz_is_admin', 'quiz_admin_authenticated', 'quiz_admin_saved_ip']
                     .forEach((key) => localStorage.removeItem(key));
             }
-        } catch (e) {}
+        } catch (e) { quizWarn('load cached token info', e); }
 
         // Danh sách các IP đang bị chặn (Banned IPs)
         this.bannedIpsList = [];
@@ -115,7 +119,7 @@ class QuizApp {
                 const parsedG5 = JSON.parse(cachedG5);
                 this.class5AllowedIps = Array.isArray(parsedG5) ? parsedG5 : [];
             }
-        } catch (e) {}
+        } catch (e) { quizWarn('load cached grade access', e); }
 
         // Chế độ bảo trì hệ thống (Maintenance Mode)
         this.isMaintenanceMode = false;
@@ -143,7 +147,7 @@ class QuizApp {
         this.debouncedCacheLocalQuestions = this.debounce(() => {
             try {
                 localStorage.setItem(`quiz_cache_${this.currentSubject}`, JSON.stringify(this.allQuestions));
-            } catch (ce) {}
+            } catch (ce) { quizWarn('save local question cache', ce); }
         }, 400);
 
         this.debouncedSaveSingleQuestion = this.debounce(async (q) => {
@@ -158,7 +162,7 @@ class QuizApp {
 
         // Chuẩn hóa Model Gemini về danh sách model đang được hỗ trợ.
         const savedModel = this.safeStorageGet('gemini_model');
-        const supportedGeminiModels = ['gemini-3-flash-preview', 'gemini-3.1-flash-lite', 'gemini-flash-latest'];
+        const supportedGeminiModels = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest'];
         if (!supportedGeminiModels.includes(savedModel)) {
             this.safeStorageSet('gemini_model', supportedGeminiModels[0]);
         }
@@ -593,7 +597,7 @@ class QuizApp {
                 sessionStorage.removeItem('quiz_workspace_transition');
                 shouldFadeInFromAdmin = true;
             }
-        } catch (e) {}
+        } catch (e) { quizWarn('read workspace transition state', e); }
 
         if (shouldFadeInFromAdmin) {
             const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -1317,7 +1321,7 @@ class QuizApp {
             }
             }
         } catch (e) {
-            console.warn('[QuizApp] Không thể xác thực token qua Cloud:', e);
+            quizWarn('validate access token', e);
         }
 
         if (matched) {
@@ -1326,7 +1330,7 @@ class QuizApp {
             try {
                 if (this.userToken) localStorage.setItem('quiz_access_token', this.userToken);
                 localStorage.setItem('quiz_token_info', JSON.stringify(matched));
-            } catch (e) {}
+            } catch (e) { quizWarn('save token state', e); }
 
             if (matched.role !== 'admin') {
                 // Đảm bảo học sinh hoặc người theo dõi không giữ cờ Admin trong máy
@@ -4473,7 +4477,7 @@ class QuizApp {
                 return loginId;
             })
             .catch((error) => {
-                console.warn("Lỗi lưu đăng nhập lên Supabase:", error);
+                quizWarn('submit quiz login to Supabase', error);
                 return null;
             });
         return this.loginRecordPromise;
@@ -5675,7 +5679,7 @@ class QuizApp {
     }
 
     async getAvailableGeminiModels() {
-        return ['gemini-3-flash-preview', 'gemini-3.1-flash-lite', 'gemini-flash-latest'];
+        return ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest'];
     }
 
     async openAiSettingsModal() {

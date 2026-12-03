@@ -2,6 +2,7 @@
 window.AdminAccess = window.AdminAccess || {};
 window.AdminAccess.configure = function (context) {
     'use strict';
+    const warn = (contextName, err) => console.warn('[quiz-web-app]', contextName, err?.message || err);
     const {
         state, $, SYSTEM, systemRow, ensureSupabaseClient, notify, promptDialog, confirmDialog,
         runAction, esc, copyToClipboard, triggerAdminCopyFeedback, buildAppUrl, allSubjects,
@@ -57,6 +58,7 @@ window.AdminAccess.configure = function (context) {
             });
             result = await (typeof request.abortSignal === 'function' ? request.abortSignal(AbortSignal.timeout(10000)) : request);
         } catch (error) {
+            warn('admin authentication RPC', error);
             result = { error };
         }
         if (result.error) {
@@ -348,7 +350,7 @@ window.AdminAccess.configure = function (context) {
 
     function logout() {
         $('app-shell')?.classList.add('hidden');
-        window.dbService?.logoutAdmin?.().catch(() => {});
+        window.dbService?.logoutAdmin?.().catch((error) => warn('admin logout', error));
         clearAdminCredentials();
     }
 
