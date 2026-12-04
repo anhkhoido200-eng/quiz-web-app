@@ -3,7 +3,9 @@
 // Secret: supabase secrets set GEMINI_API_KEY=your_key
 
 const DEFAULT_MODEL = 'gemini-2.5-flash';
-const ALLOWED_MODELS = new Set(['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.0-flash-lite', 'gemini-1.5-flash', 'gemini-1.5-pro']);
+const FALLBACK_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest', 'gemini-flash-lite-latest'];
+const ALLOWED_MODELS = new Set(FALLBACK_MODELS);
+const MAX_MODEL_ATTEMPTS = 2;
 const rateBuckets = new Map<string, number[]>();
 
 const corsHeaders = {
@@ -83,37 +85,75 @@ Deno.serve(async (req: Request) => {
       payload.generationConfig = generationConfig;
     }
 
-    const upstreamUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-    const upstreamResp = await fetch(upstreamUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(25000),
-    });
+    const candidateModels = [...new Set([model, ...FALLBACK_MODELS])].slice(0, MAX_MODEL_ATTEMPTS);
+    let finalData: Record<string, any> | null = null;
+    let finalModel = model;
+    let lastStatus = 502;
+    let retryableFailure = false;
 
-    const data = await upstreamResp.json().catch(() => ({}));
-    if (!upstreamResp.ok) {
+    for (const candidateModel of candidateModels) {
+      const upstreamUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidateModel)}:generateContent`;
+      try {
+        const upstreamResp = await fetch(upstreamUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+          body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(25000),
+        });
+
+        const data = await upstreamResp.json().catch(() => ({}));
+        if (upstreamResp.ok) {
+          finalData = data;
+          finalModel = candidateModel;
+          break;
+        }
+        lastStatus = upstreamResp.status >= 400 && upstreamResp.status < 500 ? upstreamResp.status : 502;
+        if (![404, 429].includes(upstreamResp.status) && upstreamResp.status < 500) {
+          break;
+        }
+        retryableFailure = true;
+      } catch (modelErr: any) {
+        if (modelErr?.name === 'TimeoutError' || modelErr?.name === 'AbortError') {
+          lastStatus = 504;
+          retryableFailure = true;
+          continue;
+        }
+        throw modelErr;
+      }
+    }
+
+    if (!finalData) {
+      const status = lastStatus === 504 ? 504 : (retryableFailure ? 503 : lastStatus);
+      const message = lastStatus === 504
+        ? 'Kết nối tới Gemini API bị quá thời gian (timeout).'
+        : (status >= 400 && status < 500 ? 'Yêu cầu Gemini không thành công.' : 'Dịch vụ Gemini tạm thời không khả dụng.');
       return new Response(
-        JSON.stringify({ error: upstreamResp.status >= 400 && upstreamResp.status < 500 ? 'Yêu cầu Gemini không thành công.' : 'Dịch vụ Gemini tạm thời không khả dụng.' }),
-        { status: upstreamResp.status >= 400 && upstreamResp.status < 500 ? upstreamResp.status : 502, headers: { ...responseHeaders, 'Content-Type': 'application/json' } }
+        JSON.stringify({ error: message }),
+        { status, headers: { ...responseHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
-    const text = data?.candidates?.[0]?.content?.parts
+    const text = finalData?.candidates?.[0]?.content?.parts
       ?.map((p: { text?: string }) => p?.text || '')
       .join('') || '';
 
     return new Response(
       JSON.stringify({
         ok: true,
-        model,
+        model: finalModel,
         text,
-        candidates: data?.candidates || [],
-        usageMetadata: data?.usageMetadata || null,
+        candidates: finalData?.candidates || [],
+        usageMetadata: finalData?.usageMetadata || null,
       }),
       { status: 200, headers: { ...responseHeaders, 'Content-Type': 'application/json' } }
     );
-  } catch (err) {
+  } catch (err: any) {
+    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+      return new Response(
+        JSON.stringify({ error: 'Kết nối tới Gemini API bị quá thời gian (timeout).' }),
+        { status: 504, headers: { ...responseHeaders, 'Content-Type': 'application/json' } }
+      );
+    }
     return new Response(
       JSON.stringify({ error: 'Lỗi máy chủ khi gọi Gemini API.' }),
       { status: 500, headers: { ...responseHeaders, 'Content-Type': 'application/json' } }
