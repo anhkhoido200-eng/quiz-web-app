@@ -1,0 +1,17 @@
+.*
+api
+diagnostics
+docs
+functions
+node_modules
+src
+supabase
+tests
+AGENTS.md
+README.md
+package.json
+package-lock.json
+tailwind.config.js
+vercel.json
+worker.js
+wrangler.jsonc

@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "test": "node --test tests/*.test.js",
-    "build:css": "tailwindcss -i ./src/tailwind.css -o ./assets/css/tailwind.prod.css --minify"
+    "build:css": "tailwindcss -i ./src/tailwind.css -o ./assets/css/tailwind.prod.css --minify",
+    "deploy": "npx wrangler deploy"
   },
   "devDependencies": {
     "tailwindcss": "^3.4.17"
