@@ -1292,6 +1292,7 @@ class QuizApp {
     }
 
     async validateUserToken(showToastOnSuccess = false) {
+        if (showToastOnSuccess) window.dbService?.clearVerifyTokenCache?.();
         this.deviceMachineCode = this.getOrCreateDeviceMachineCode();
         const combinedKey = this.getCombinedDeviceKey();
 
@@ -2551,6 +2552,7 @@ class QuizApp {
                 })
                 .on('postgres_changes', { event: '*', schema: 'public', table: 'quiz_logins', filter: 'id=eq.00000000-0000-0000-0000-000000000008' }, () => {
                     console.debug('[QuizApp] Nhận tín hiệu Realtime cập nhật token quyền truy cập');
+                    window.dbService?.clearVerifyTokenCache?.();
                     this.validateUserToken().then(() => this.syncClass5Access()).catch(() => {});
                 })
                 .on('postgres_changes', { event: '*', schema: 'public', table: 'quiz_logins', filter: 'id=eq.00000000-0000-0000-0000-000000000002' }, () => {
@@ -2560,31 +2562,35 @@ class QuizApp {
                 .on('postgres_changes', { event: '*', schema: 'public', table: 'quiz_logins', filter: 'id=eq.00000000-0000-0000-0000-000000000010' }, () => {
                     this.loadRosterConfig().catch(() => {});
                 })
-                .subscribe((status) => console.debug('[QuizApp] Question realtime status:', status));
+                .subscribe((status) => {
+                    this.isQuestionRealtimeSubscribed = status === 'SUBSCRIBED';
+                    console.debug('[QuizApp] Question realtime status:', status);
+                });
         } catch (error) {
+            this.isQuestionRealtimeSubscribed = false;
             console.warn('[QuizApp] Không bật được Realtime, dùng polling dự phòng:', error);
         }
 
-        // Dự phòng cho project chưa bật Realtime publication.
+        // Dự phòng cho project chưa bật Realtime publication (tự tắt khi Realtime đã SUBSCRIBED).
         this.questionSyncPoll = window.setInterval(() => {
-            if (document.hidden) return;
-            // Không chạy sync đề nền khi học sinh đang tập trung làm bài thi để giữ khung hình 60fps tuyệt đối
-            if (this.currentScreen === 'quiz') return;
-            // Tự động kiểm tra quyền Lớp 5 và nạp danh sách đề ngay khi Admin vừa cấp quyền
+            if (document.hidden || this.currentScreen === 'quiz' || this.isQuestionRealtimeSubscribed) return;
             if (!this.canViewGrade5() || !this.tokenInfo) {
                 this.validateUserToken(false).then(() => this.syncClass5Access()).catch(() => {});
             }
             if (this.currentSubject && !this.isLoadingQuestions) {
                 this.loadQuestionsForCurrentSubject().catch(() => {});
             }
-        }, 8000);
+        }, 30000);
         document.addEventListener('visibilitychange', () => {
-            if (this.currentScreen === 'quiz') return;
-            if (!document.hidden) {
-                if (!this.canViewGrade5() || !this.tokenInfo) {
-                    this.validateUserToken(false).then(() => this.syncClass5Access()).catch(() => {});
-                }
-                if (this.currentSubject) this.loadQuestionsForCurrentSubject().catch(() => {});
+            if (this.currentScreen === 'quiz' || document.hidden) return;
+            const now = Date.now();
+            if (now - (this._lastFocusSyncAt || 0) < 20000) return;
+            this._lastFocusSyncAt = now;
+            if (!this.canViewGrade5() || !this.tokenInfo) {
+                this.validateUserToken(false).then(() => this.syncClass5Access()).catch(() => {});
+            }
+            if (this.currentSubject && !this.isQuestionRealtimeSubscribed) {
+                this.loadQuestionsForCurrentSubject().catch(() => {});
             }
         }, { passive: true });
     }
@@ -4914,7 +4920,7 @@ class QuizApp {
             } finally {
                 this._heartbeatRunning = false;
             }
-        }, 10000);
+        }, 20000);
     }
 
     showBlockedScreen(reason) {
@@ -6181,7 +6187,10 @@ Trả về đúng 3 mục: Vì sao đúng; Bẫy cần tránh (nếu có); Mẹo
         window.addEventListener('online', () => this.handleNetworkOnline());
         window.addEventListener('offline', () => this.handleNetworkOffline());
         window.addEventListener('focus', () => {
-            // Khi học sinh chuyển tab quay lại (ví dụ sau khi gửi mã máy QM-... cho Thầy Cô qua Zalo)
+            // Khi học sinh chuyển tab quay lại (có throttle chống gọi đúp cùng visibilitychange)
+            const now = Date.now();
+            if (now - (this._lastFocusSyncAt || 0) < 20000) return;
+            this._lastFocusSyncAt = now;
             this.validateUserToken(false).then(() => this.syncClass5Access()).then(() => this.loadRosterConfig()).then(() => this.renderHomeSubjects()).catch(() => {});
         });
         this.updateNetworkStatusBanner(navigator.onLine);

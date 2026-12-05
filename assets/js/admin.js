@@ -2732,7 +2732,7 @@
         const cleanPath = String(relativePath || '').replace(/^\/+/, '');
         const baseHref = window.location.protocol.startsWith('http')
             ? window.location.href
-            : 'https://quiz-web-app-rosy.vercel.app/';
+            : 'https://quiz-web-app.anhkhoido200.workers.dev/';
         return new URL(`./${cleanPath}`, baseHref).href;
     }
 
@@ -9249,7 +9249,7 @@ Bây giờ, hãy đọc tài liệu/nội dung được cung cấp và xuất ng
              if (copyParentLinkBtn) {
                  const token = copyParentLinkBtn.dataset.copyParentLink;
                  const origin = window.location.origin.includes('localhost') || window.location.origin.includes('127.0.0.1')
-                     ? (window.location.origin.startsWith('http') ? window.location.origin : 'https://quiz-web-app-rosy.vercel.app')
+                     ? (window.location.origin.startsWith('http') ? window.location.origin : 'https://quiz-web-app.anhkhoido200.workers.dev')
                      : window.location.origin;
                  const link = `${origin}/?token=${encodeURIComponent(token)}&view=progress`;
                  copyToClipboard(link).then((copied) => {

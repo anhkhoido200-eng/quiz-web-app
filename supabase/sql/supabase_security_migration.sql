@@ -919,10 +919,55 @@ RETURNS JSONB LANGUAGE SQL STABLE SECURITY DEFINER SET search_path = public, pg_
     LIMIT 1;
 $$;
 
+CREATE OR REPLACE FUNCTION public.public_get_leaderboard_entries(
+    p_limit INTEGER DEFAULT 500
+)
+RETURNS TABLE (
+    id UUID,
+    player_name TEXT,
+    device_info TEXT,
+    status TEXT,
+    score_summary TEXT,
+    last_active TIMESTAMPTZ,
+    created_at TIMESTAMPTZ
+)
+LANGUAGE SQL
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+    SELECT
+        l.id,
+        l.player_name,
+        COALESCE(
+            '[' || UPPER((REGEXP_MATCH(COALESCE(l.device_info, ''), '\m(QM-[A-Z0-9]{4,})\M', 'i'))[1]) || ']',
+            'Trình duyệt Web'
+        ) AS device_info,
+        l.status,
+        SPLIT_PART(COALESCE(l.score_summary, ''), E'\n__DETAIL__:', 1) AS score_summary,
+        l.last_active,
+        l.created_at
+    FROM public.quiz_logins l
+    WHERE l.player_name NOT LIKE '\_\_%'
+      AND TRIM(COALESCE(l.player_name, '')) <> ''
+      AND LOWER(TRIM(l.player_name)) NOT IN ('khách truy cập', 'visitor')
+      AND COALESCE(l.ip_address, '') <> 'SYSTEM'
+      AND COALESCE(l.status, '') NOT LIKE 'BANNED%'
+      AND COALESCE(l.status, '') NOT ILIKE '%[Ngoài lớp]%'
+      AND (
+          COALESCE(l.status, '') ILIKE '%đã nộp%'
+          OR COALESCE(l.status, '') ILIKE '%hoàn thành%'
+          OR SPLIT_PART(COALESCE(l.score_summary, ''), E'\n__DETAIL__:', 1) ILIKE '%điểm%'
+      )
+    ORDER BY l.last_active DESC NULLS LAST, l.id ASC
+    LIMIT GREATEST(1, LEAST(1000, COALESCE(p_limit, 500)));
+$$;
+
 GRANT EXECUTE ON FUNCTION public.student_record_login(UUID, TEXT, TEXT, TEXT, TEXT, TEXT, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.student_heartbeat(UUID, TIMESTAMPTZ, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.student_update_progress(UUID, TEXT, TEXT, TIMESTAMPTZ, TEXT) TO anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.public_get_login_by_ip(TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.public_get_leaderboard_entries(INTEGER) TO anon, authenticated;
 
 -- RPC quản trị cho quiz_logins (yêu cầu admin session)
 CREATE OR REPLACE FUNCTION public.admin_get_login_history(

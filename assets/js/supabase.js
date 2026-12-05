@@ -205,6 +205,9 @@ class DatabaseService {
         this.serverClockOffsetMs = 0;
         this._missingColumnsCache = new Map();
         this._skipSessionIdColumn = false;
+        this._verifyTokenCache = new Map();
+        this._verifyTokenInFlight = new Map();
+        this._missingPublicLeaderboardRpc = false;
         this.init();
     }
 
@@ -1560,6 +1563,7 @@ class DatabaseService {
                     if (!rpcErr && Array.isArray(rpcRows)) return appendNormalizedRows(rpcRows, []);
                     if (rpcErr && !this._isMissingRpcError(rpcErr)) throw rpcErr;
                 }
+                if (!adminToken) throw Object.assign(new Error('Admin session required'), { silent: true });
                 if (!shouldPaginate) {
                     let { data, error } = await this.client
                         .from('quiz_logins')
@@ -1644,7 +1648,7 @@ class DatabaseService {
                     }
                 }
             } catch (err) {
-                console.warn("[DatabaseService] Lỗi khi tải quiz_logins từ Supabase:", err);
+                if (!err?.silent) console.warn("[DatabaseService] Lỗi khi tải quiz_logins từ Supabase:", err);
             }
         }
         const localSorted = [...this._getLocalLogins()].sort((a, b) => {
@@ -3632,8 +3636,30 @@ class DatabaseService {
 
     async fetchLeaderboard(subjectKey = '', limit = 10) {
         const normalizeKey = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/\s+/g, ' ').trim();
-        const logins = await this.getLoginHistory(500, { excludeVisitors: true });
-        await this.autoSubmitStaleAttempts(logins).catch(() => 0);
+        const adminToken = this.getAdminSessionToken();
+        let logins = [];
+        if (adminToken) {
+            logins = await this.getLoginHistory(500, { excludeVisitors: true });
+            await this.autoSubmitStaleAttempts(logins).catch(() => 0);
+        } else {
+            let loadedPublicRpc = false;
+            const rpcMissingCached = this._missingPublicLeaderboardRpc || safeStorageGet('quiz_missing_public_leaderboard_rpc', 'session') === '1';
+            if (this.isSupabaseActive && this.client && !rpcMissingCached) {
+                try {
+                    const { data: rpcRows, error: rpcErr } = await this.client.rpc('public_get_leaderboard_entries', { p_limit: 500 });
+                    if (!rpcErr && Array.isArray(rpcRows)) {
+                        logins = rpcRows;
+                        loadedPublicRpc = true;
+                    } else if (rpcErr && this._isMissingRpcError(rpcErr)) {
+                        this._missingPublicLeaderboardRpc = true;
+                        try { sessionStorage.setItem('quiz_missing_public_leaderboard_rpc', '1'); } catch (e) {}
+                    }
+                } catch (e) {}
+            }
+            if (!loadedPublicRpc) {
+                logins = await this.getLoginHistory(500, { excludeVisitors: true });
+            }
+        }
         let devicePins = {};
         try {
             const rosterCfg = typeof this.fetchRosterConfig === 'function' ? await this.fetchRosterConfig() : null;
@@ -4199,85 +4225,118 @@ class DatabaseService {
     /**
      * Xác thực nhanh một mã token trên Cloud / Cache (kết hợp theo Token, Mã máy hoặc IP)
      */
+    clearVerifyTokenCache() {
+        if (this._verifyTokenCache) this._verifyTokenCache.clear();
+        if (this._verifyTokenInFlight) this._verifyTokenInFlight.clear();
+    }
+
     async verifyAccessToken(rawToken, clientIp = '') {
-        let rpcFailedOnline = false;
-        if (this.isSupabaseActive && this.client) {
-            try {
-                const { data: rpcTok, error: rpcTokErr } = await this.client.rpc('public_verify_access_token', {
-                    p_token: String(rawToken || ''),
-                    p_ip: String(clientIp || '')
-                });
-                if (!rpcTokErr) {
-                    if (rpcTok && !this._isAccessTokenValidRecord(rpcTok)) return null;
-                    return rpcTok || null;
-                }
-                if (!this._isMissingRpcError(rpcTokErr)) {
-                    rpcFailedOnline = true;
-                }
-            } catch (e) {
-                if (typeof navigator !== 'undefined' && navigator.onLine) rpcFailedOnline = true;
+        const VERIFY_TOKEN_CACHE_TTL_MS = 45 * 1000;
+        const cleanInputToken = String(rawToken || '').trim();
+        const cacheKey = `${cleanInputToken.toLowerCase()}::${String(clientIp || '').trim().toLowerCase()}`;
+        const now = Date.now();
+        if (this._verifyTokenCache) {
+            const cached = this._verifyTokenCache.get(cacheKey);
+            if (cached && cached.expiresAt > now) {
+                if (cached.value && !this._isAccessTokenValidRecord(cached.value)) return null;
+                return cached.value;
             }
         }
-        const tokens = await this.fetchAccessTokens({ allowOfflineCache: !rpcFailedOnline });
-        if (!Array.isArray(tokens) || tokens.length === 0) return null;
+        if (this._verifyTokenInFlight?.has(cacheKey)) {
+            return this._verifyTokenInFlight.get(cacheKey);
+        }
 
-        const validTokens = tokens.filter((t) => this._isAccessTokenValidRecord(t) && (!rpcFailedOnline || t.role !== 'admin'));
-        if (validTokens.length === 0) return null;
+        const runVerify = async () => {
+            let rpcFailedOnline = false;
+            if (cleanInputToken && this.isSupabaseActive && this.client) {
+                try {
+                    const { data: rpcTok, error: rpcTokErr } = await this.client.rpc('public_verify_access_token', {
+                        p_token: cleanInputToken,
+                        p_ip: String(clientIp || '')
+                    });
+                    if (!rpcTokErr) {
+                        if (rpcTok && !this._isAccessTokenValidRecord(rpcTok)) return null;
+                        return rpcTok || null;
+                    }
+                    if (!this._isMissingRpcError(rpcTokErr)) {
+                        rpcFailedOnline = true;
+                    }
+                } catch (e) {
+                    if (typeof navigator !== 'undefined' && navigator.onLine) rpcFailedOnline = true;
+                }
+            }
+            const tokens = await this.fetchAccessTokens({ allowOfflineCache: !rpcFailedOnline });
+            if (!Array.isArray(tokens) || tokens.length === 0) return null;
 
-        const clean = String(rawToken || '').trim().toLowerCase();
-        const cleanIp = String(clientIp || '').trim().replace(/^\[|\]$/g, '').toLowerCase();
+            const validTokens = tokens.filter((t) => this._isAccessTokenValidRecord(t) && (!rpcFailedOnline || t.role !== 'admin'));
+            if (validTokens.length === 0) return null;
 
-        const ipMatches = (ipVal) => Boolean(cleanIp && ipVal && (
-            cleanIp === ipVal ||
-            cleanIp.endsWith(':' + ipVal) ||
-            ipVal.endsWith(':' + cleanIp)
-        ));
+            const clean = cleanInputToken.toLowerCase();
+            const cleanIp = String(clientIp || '').trim().replace(/^\[|\]$/g, '').toLowerCase();
 
-        const isIpOnlyRecord = (tokenVal, rawCodeVal, ipVal) => {
-            if (!ipVal) return false;
-            return (!rawCodeVal || rawCodeVal === ipVal) && (!tokenVal || tokenVal === ipVal);
-        };
+            const ipMatches = (ipVal) => Boolean(cleanIp && ipVal && (
+                cleanIp === ipVal ||
+                cleanIp.endsWith(':' + ipVal) ||
+                ipVal.endsWith(':' + cleanIp)
+            ));
 
-        const extractMachineCode = (val) => {
-            if (!val) return '';
-            return val.includes('-') ? val.split('-').pop() : val;
-        };
+            const isIpOnlyRecord = (tokenVal, rawCodeVal, ipVal) => {
+                if (!ipVal) return false;
+                return (!rawCodeVal || rawCodeVal === ipVal) && (!tokenVal || tokenVal === ipVal);
+            };
 
-        // 1. Ưu tiên khớp chính xác chuỗi token / rawCode gửi lên
-        if (clean) {
-            const exactMatch = validTokens.find(t => {
-                const tokenVal = String(t.token || '').trim().toLowerCase();
-                const rawCodeVal = String(t.rawCode || '').trim().toLowerCase();
-                const ipVal = String(t.ip || '').trim().replace(/^\[|\]$/g, '').toLowerCase();
-                return tokenVal === clean || (rawCodeVal && rawCodeVal === clean) || (ipVal && clean === ipVal);
-            });
-            if (exactMatch) return exactMatch;
+            const extractMachineCode = (val) => {
+                if (!val) return '';
+                return val.includes('-') ? val.split('-').pop() : val;
+            };
 
-            // 2. Khớp theo hậu tố mã máy kết hợp (ví dụ: cùng kết thúc bằng -qm-xxxxxx khi đổi IP mạng/4G)
-            const cleanMachineCode = extractMachineCode(clean);
-            if (cleanMachineCode && cleanMachineCode.length >= 5) {
-                const machineMatch = validTokens.find(t => {
+            // 1. Ưu tiên khớp chính xác chuỗi token / rawCode gửi lên
+            if (clean) {
+                const exactMatch = validTokens.find(t => {
                     const tokenVal = String(t.token || '').trim().toLowerCase();
                     const rawCodeVal = String(t.rawCode || '').trim().toLowerCase();
-                    const tokenMachineCode = tokenVal.includes('-') ? tokenVal.split('-').pop() : (rawCodeVal || '');
-                    return tokenMachineCode && tokenMachineCode === cleanMachineCode && tokenMachineCode.length >= 5;
+                    const ipVal = String(t.ip || '').trim().replace(/^\[|\]$/g, '').toLowerCase();
+                    return tokenVal === clean || (rawCodeVal && rawCodeVal === clean) || (ipVal && clean === ipVal);
                 });
-                if (machineMatch) return machineMatch;
+                if (exactMatch) return exactMatch;
+
+                // 2. Khớp theo hậu tố mã máy kết hợp (ví dụ: cùng kết thúc bằng -qm-xxxxxx khi đổi IP mạng/4G)
+                const cleanMachineCode = extractMachineCode(clean);
+                if (cleanMachineCode && cleanMachineCode.length >= 5) {
+                    const machineMatch = validTokens.find(t => {
+                        const tokenVal = String(t.token || '').trim().toLowerCase();
+                        const rawCodeVal = String(t.rawCode || '').trim().toLowerCase();
+                        const tokenMachineCode = tokenVal.includes('-') ? tokenVal.split('-').pop() : (rawCodeVal || '');
+                        return tokenMachineCode && tokenMachineCode === cleanMachineCode && tokenMachineCode.length >= 5;
+                    });
+                    if (machineMatch) return machineMatch;
+                }
             }
-        }
 
-        // 3. Dự phòng khớp theo IP: chỉ khớp bản ghi IP-only (không khóa theo mã máy riêng)
-        if (cleanIp) {
-            const ipOnlyMatch = validTokens.find(t => {
-                const tokenVal = String(t.token || '').trim().toLowerCase();
-                const rawCodeVal = String(t.rawCode || '').trim().toLowerCase();
-                const ipVal = String(t.ip || '').trim().replace(/^\[|\]$/g, '').toLowerCase();
-                return ipMatches(ipVal) && isIpOnlyRecord(tokenVal, rawCodeVal, ipVal);
+            // 3. Dự phòng khớp theo IP: chỉ khớp bản ghi IP-only (không khóa theo mã máy riêng)
+            if (cleanIp) {
+                const ipOnlyMatch = validTokens.find(t => {
+                    const tokenVal = String(t.token || '').trim().toLowerCase();
+                    const rawCodeVal = String(t.rawCode || '').trim().toLowerCase();
+                    const ipVal = String(t.ip || '').trim().replace(/^\[|\]$/g, '').toLowerCase();
+                    return ipMatches(ipVal) && isIpOnlyRecord(tokenVal, rawCodeVal, ipVal);
+                });
+                if (ipOnlyMatch) return ipOnlyMatch;
+            }
+
+            return null;
+        };
+
+        const pending = runVerify()
+            .then((val) => {
+                this._verifyTokenCache?.set(cacheKey, { value: val, expiresAt: Date.now() + VERIFY_TOKEN_CACHE_TTL_MS });
+                return val;
+            })
+            .finally(() => {
+                this._verifyTokenInFlight?.delete(cacheKey);
             });
-            if (ipOnlyMatch) return ipOnlyMatch;
-        }
-
-        return null;
+        this._verifyTokenInFlight?.set(cacheKey, pending);
+        return pending;
     }
 }
 

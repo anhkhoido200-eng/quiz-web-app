@@ -78,3 +78,25 @@ test('các RPC Arena yêu cầu token phiên và dùng IS DISTINCT FROM', () => 
   }
 });
 
+test('public_get_leaderboard_entries ẩn IP/session_id/__DETAIL__ và không còn fallback Vercel cũ', () => {
+  const secSql = fs.readFileSync(path.join(root, 'supabase', 'sql', 'supabase_security_migration.sql'), 'utf8');
+  const start = secSql.indexOf('CREATE OR REPLACE FUNCTION public.public_get_leaderboard_entries');
+  assert.ok(start >= 0, 'thiếu RPC public_get_leaderboard_entries');
+  const end = secSql.indexOf('$$;', start);
+  const fnSql = secSql.slice(start, end);
+  assert.match(fnSql, /SPLIT_PART\(COALESCE\(l\.score_summary,\s*''\),\s*E'\\n__DETAIL__:',\s*1\)/);
+  assert.equal(/\bsession_id\b/i.test(fnSql), false);
+  const selectPart = fnSql.slice(fnSql.indexOf('SELECT'), fnSql.indexOf('FROM public.quiz_logins'));
+  assert.equal(/\bip_address\b/i.test(selectPart), false);
+
+  const supaSource = fs.readFileSync(path.join(root, 'assets', 'js', 'supabase.js'), 'utf8');
+  assert.match(supaSource, /public_get_leaderboard_entries/);
+  assert.match(supaSource, /clearVerifyTokenCache\(\)/);
+  assert.match(supaSource, /if \(cleanInputToken && this\.isSupabaseActive && this\.client\)/);
+
+  for (const jsFile of ['admin.js', 'admin-access.js', 'app.js', 'supabase.js']) {
+    const src = fs.readFileSync(path.join(root, 'assets', 'js', jsFile), 'utf8');
+    assert.equal(src.includes('quiz-web-app-rosy.vercel.app'), false, `${jsFile} vẫn còn link Vercel cũ`);
+  }
+});
+
