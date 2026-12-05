@@ -227,7 +227,10 @@ window.AdminAccess.configure = function (context) {
 
         const activeAdminToken = auth.token || auth.session_token || sessionToken;
         const row = await systemRow(SYSTEM.admin, activeAdminToken);
-        const config = JSON.parse(row?.score_summary || '{}');
+        let config = JSON.parse(row?.score_summary || '{}');
+        if (auth?.label === 'Password Admin' && hasAdminConfig(config)) {
+            config = await ensureMasterDeviceSaved(config, activeAdminToken);
+        }
         bootstrapOnly = false;
         state.adminConfig = {
             masterIp: String(config.masterIp || '').trim(),
@@ -369,6 +372,50 @@ window.AdminAccess.configure = function (context) {
         showAccessScreen();
     }
 
+    async function ensureMasterDeviceSaved(config, adminToken) {
+        const myDev = String(state.deviceCode || '').trim().toUpperCase();
+        if (!myDev || !adminToken) return config;
+        if (!state.clientIp) state.clientIp = await getClientIp();
+        const existingList = Array.isArray(config.allowedIps)
+            ? config.allowedIps
+            : (Array.isArray(config.ips) ? config.ips.map((ip) => ({ ip, name: 'Admin' })) : []);
+        const alreadySaved = String(config.masterDeviceCode || '').trim().toUpperCase() === myDev || existingList.some((entry) => {
+            if (!entry) return false;
+            if (typeof entry === 'string') {
+                const up = entry.trim().toUpperCase();
+                return up === myDev || up.endsWith('-' + myDev);
+            }
+            const entryDev = String(entry.deviceCode || entry.rawCode || '').trim().toUpperCase();
+            const entryTok = String(entry.token || '').trim().toUpperCase();
+            return entryDev === myDev || entryTok === myDev || entryTok.endsWith('-' + myDev);
+        });
+        if (alreadySaved) return config;
+        const now = new Date().toISOString();
+        const combinedToken = state.clientIp ? `${state.clientIp}-${myDev}` : myDev;
+        const nextList = [
+            ...existingList,
+            { ip: state.clientIp || '', deviceCode: myDev, token: combinedToken, rawCode: myDev, name: 'Thiết bị Admin (Master)', addedAt: now }
+        ];
+        const nextPayload = { ...config, allowedIps: nextList };
+        const record = { id: SYSTEM.admin, player_name: '__ADMIN_IPS_CONFIG__', ip_address: 'SYSTEM', device_info: 'PASSWORDLESS_AUTH', status: 'ACTIVE', score_summary: JSON.stringify(nextPayload), last_active: now };
+        try {
+            const { error } = await state.client.rpc('admin_manage_config', {
+                p_admin_token: adminToken,
+                p_action: 'set',
+                p_record_id: SYSTEM.admin,
+                p_payload: record
+            });
+            if (error) {
+                warn('auto-save master admin device', error);
+                return config;
+            }
+            return nextPayload;
+        } catch (err) {
+            warn('auto-save master admin device', err);
+            return config;
+        }
+    }
+
     async function bootstrapAdmin() {
         ensureSupabaseClient();
         const password = await promptDialog({ title: 'Đăng nhập Master Admin', message: 'Nhập mật khẩu Master', inputType: 'password', confirmText: 'Xác nhận', icon: 'fa-key' });
@@ -395,34 +442,7 @@ window.AdminAccess.configure = function (context) {
             });
             if (error) throw error;
         } else if (myDev) {
-            const existingList = Array.isArray(config.allowedIps)
-                ? config.allowedIps
-                : (Array.isArray(config.ips) ? config.ips.map((ip) => ({ ip, name: 'Admin' })) : []);
-            const alreadySaved = String(config.masterDeviceCode || '').trim().toUpperCase() === myDev || existingList.some((entry) => {
-                if (!entry) return false;
-                if (typeof entry === 'string') {
-                    const up = entry.trim().toUpperCase();
-                    return up === myDev || up.endsWith('-' + myDev);
-                }
-                const entryDev = String(entry.deviceCode || entry.rawCode || '').trim().toUpperCase();
-                const entryTok = String(entry.token || '').trim().toUpperCase();
-                return entryDev === myDev || entryTok === myDev || entryTok.endsWith('-' + myDev);
-            });
-            if (!alreadySaved) {
-                const combinedToken = state.clientIp ? `${state.clientIp}-${myDev}` : myDev;
-                const nextList = [
-                    ...existingList,
-                    { ip: state.clientIp || '', deviceCode: myDev, token: combinedToken, rawCode: myDev, name: 'Thiết bị Admin (Master)', addedAt: now }
-                ];
-                const nextPayload = { ...config, allowedIps: nextList };
-                const record = { id: SYSTEM.admin, player_name: '__ADMIN_IPS_CONFIG__', ip_address: 'SYSTEM', device_info: 'PASSWORDLESS_AUTH', status: 'ACTIVE', score_summary: JSON.stringify(nextPayload), last_active: now };
-                await state.client.rpc('admin_manage_config', {
-                    p_admin_token: adminToken,
-                    p_action: 'set',
-                    p_record_id: SYSTEM.admin,
-                    p_payload: record
-                }).catch((err) => warn('auto-save master admin device', err));
-            }
+            await ensureMasterDeviceSaved(config, adminToken);
         }
         window.location.reload();
     }

@@ -100,9 +100,11 @@ test('public_get_leaderboard_entries ẩn IP/session_id/__DETAIL__ và không c�
   }
 });
 
-test('bootstrapAdmin tự lưu mã máy mới khi đã có cấu hình cũ và renderAdminAiMarkdown dựng bảng HTML an toàn', () => {
+test('bootstrapAdmin tự lưu mã máy mới khi đã có cấu hình cũ (không gọi .catch trên PostgrestBuilder) và renderAdminAiMarkdown dựng bảng HTML an toàn', () => {
   const latestAccess = fs.readFileSync(path.join(root, 'assets', 'js', 'admin-access.js'), 'utf8');
   assert.match(latestAccess, /Thiết bị Admin \(Master\)/);
+  assert.match(latestAccess, /ensureMasterDeviceSaved/);
+  assert.equal(/\.rpc\([\s\S]{0,400}?\)\.catch\(/.test(latestAccess), false, 'PostgrestBuilder từ state.client.rpc() không có .catch()');
 
   const adminSrc = fs.readFileSync(path.join(root, 'assets', 'js', 'admin.js'), 'utf8');
   const fnStart = adminSrc.indexOf('    function renderAdminAiMarkdown(text) {');
