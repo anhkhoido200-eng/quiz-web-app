@@ -609,7 +609,7 @@
         }
     };
     const isGeminiQuotaError = (status, message = '') => status === 429 || /resource_exhausted|quota exceeded|rate limit|free[_ -]?tier|billing|limit:\s*0/i.test(String(message));
-    const geminiQuotaMessage = 'Gemini đã hết quota của project/API key hiện tại. Hãy đổi sang API key/project khác, bật billing hoặc chờ quota Google cấp lại; không thể tạo câu hỏi mới lúc này.';
+    const geminiQuotaMessage = 'Trợ lý AI (XAI247) hiện đang hết quota hoặc bị giới hạn tốc độ. Hãy kiểm tra biến môi trường XAI247_API_KEY trên máy chủ hoặc thử lại sau ít phút.';
     const parseBool = (value) => {
         if (value === true || value === 1) return true;
         if (value === false || value === 0 || value === null || value === undefined) return false;
@@ -819,7 +819,7 @@
             const cached = sessionStorage.getItem('quiz_stable_client_ip');
             if (cached && cached !== 'Chưa xác định') return cached;
         } catch (e) {}
-        const endpoints = ['https://api4.ipify.org?format=json', 'https://api.ipify.org?format=json', 'https://ipapi.co/json/'];
+        const endpoints = ['/api/client-ip', 'https://api4.ipify.org?format=json', 'https://api.ipify.org?format=json', 'https://ipapi.co/json/'];
         for (const endpoint of endpoints) {
             try {
                 const response = await fetch(endpoint, { signal: AbortSignal.timeout(4000) });
@@ -2978,21 +2978,11 @@
         if (button) { button.disabled = true; button.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Đang kiểm tra'; }
         try {
             const proxyUrl = getGeminiProxyUrl();
-            const inputKey = cleanGeminiKey($('gemini-key-input')?.value || '');
-            let savedKey = inputKey;
-            if (!savedKey) {
-                try { savedKey = cleanGeminiKey(localStorage.getItem('gemini_api_key') || ''); } catch (e) {}
-            }
-            if (!savedKey && window.dbService?.fetchGeminiApiKey) {
-                try { savedKey = cleanGeminiKey(await window.dbService.fetchGeminiApiKey()); } catch (e) {}
-            }
-            const headers = { 'Content-Type': 'application/json' };
-            if (savedKey) headers['x-gemini-api-key'] = savedKey;
             const response = await fetch(proxyUrl, {
                 method: 'POST',
-                headers,
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    model: 'gemini-2.5-flash',
+                    model: 'gpt-6-luna',
                     contents: [{ parts: [{ text: 'Reply only with OK.' }] }],
                     generationConfig: { temperature: 0, maxOutputTokens: 4 }
                 })
@@ -3003,11 +2993,11 @@
                 if (isGeminiQuotaError(response.status, msg)) throw new Error(geminiQuotaMessage);
                 throw new Error(msg);
             }
-            notify('Gemini Proxy đang hoạt động bình thường.');
-            if ($('gemini-key-status')) $('gemini-key-status').textContent = 'Proxy hoạt động';
+            notify('Proxy AI (XAI247) đang hoạt động bình thường.');
+            if ($('gemini-key-status')) $('gemini-key-status').textContent = 'Proxy hoạt động (XAI247)';
         } catch (error) {
             if ($('gemini-key-status')) $('gemini-key-status').textContent = 'Proxy lỗi / chưa cấu hình';
-            notify(isGeminiQuotaError(0, error.message) ? geminiQuotaMessage : `Không thể kết nối Gemini Proxy: ${error.message}`, true);
+            notify(isGeminiQuotaError(0, error.message) ? geminiQuotaMessage : `Không thể kết nối Proxy AI (XAI247): ${error.message}`, true);
         } finally {
             if (button) { button.disabled = false; button.innerHTML = '<i class="fa-solid fa-plug"></i> Kiểm tra Proxy AI'; }
         }
@@ -8459,13 +8449,6 @@
         renderAdminAiMessages();
         try {
             if (!state.progressRecords?.length) await refreshAdminAiContext(false);
-            let key = cleanGeminiKey($('gemini-key-input')?.value || '');
-            if (!key) {
-                try { key = cleanGeminiKey(localStorage.getItem('gemini_api_key') || ''); } catch (e) {}
-            }
-            if (!key && window.dbService?.fetchGeminiApiKey) {
-                try { key = cleanGeminiKey(await window.dbService.fetchGeminiApiKey()); } catch (e) {}
-            }
 
             const systemInstruction = buildAdminAiSystemPrompt();
             const historyItems = state.aiChatMessages
@@ -8476,14 +8459,11 @@
                 parts: [{ text: item.text }]
             }));
 
-            const headers = { 'Content-Type': 'application/json' };
-            if (key) headers['x-gemini-api-key'] = key;
-
             const response = await fetchWithTimeout(getGeminiProxyUrl(), {
                 method: 'POST',
-                headers,
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    model: 'gemini-2.5-flash',
+                    model: 'gpt-6-luna',
                     systemInstruction,
                     contents,
                     generationConfig: { temperature: 0.35, maxOutputTokens: 2048 }
@@ -8494,7 +8474,7 @@
             if (!response.ok) {
                 const msg = data?.error?.message || data?.error || `HTTP ${response.status}`;
                 if (isGeminiQuotaError(response.status, msg)) throw new Error(geminiQuotaMessage);
-                if (response.status === 500 && /chưa được cấu hình|api key|GEMINI_API_KEY/i.test(String(msg))) {
+                if (response.status === 500 && /chưa được cấu hình|api key|XAI247_API_KEY|GEMINI_API_KEY/i.test(String(msg))) {
                     $('ai-key-warning')?.classList.remove('hidden');
                 }
                 throw new Error(msg);

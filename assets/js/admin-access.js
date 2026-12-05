@@ -143,7 +143,7 @@ window.AdminAccess.configure = function (context) {
             const cached = sessionStorage.getItem('quiz_stable_client_ip');
             if (cached && cached !== 'Chưa xác định') return cached;
         } catch (e) {}
-        const endpoints = ['https://api4.ipify.org?format=json', 'https://api.ipify.org?format=json', 'https://ipapi.co/json/'];
+        const endpoints = ['/api/client-ip', 'https://api4.ipify.org?format=json', 'https://api.ipify.org?format=json', 'https://ipapi.co/json/'];
         for (const endpoint of endpoints) {
             try {
                 const response = await fetch(endpoint, { signal: AbortSignal.timeout(4000) });

@@ -1783,15 +1783,15 @@ Giải thích: Hà Nội là thủ đô của nước CHXHCN Việt Nam." class=
 
             <div class="space-y-3 text-xs">
                 <p class="text-slate-300 leading-relaxed">
-                    Hệ thống hỗ trợ cả <strong>Google Gemini</strong> và mọi nhà cung cấp AI theo chuẩn <strong>OpenAI (<code>/v1/chat/completions</code>)</strong> như DeepSeek, OpenAI, OpenRouter, Groq...
+                    Máy chủ AI hiện ưu tiên sử dụng <strong>XAI247</strong> (model <code>gpt-6-luna</code>, <code>deepseek-v4.1-flash-1017</code>) qua endpoint chuẩn <strong>OpenAI (<code>https://xai247.xyz/v1</code>)</strong> và tự động dự phòng cho cấu hình phía máy chủ.
                 </p>
 
                 <!-- CHỌN LOẠI NHÀ CUNG CẤP AI -->
                 <div>
                     <label class="block font-semibold text-slate-300 mb-1">Nhà Cung Cấp AI:</label>
                     <select id="ai-provider-select" aria-label="Chọn nhà cung cấp AI" onchange="app.toggleAiProviderFields()" class="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-slate-100 outline-none text-xs focus:border-blue-500 transition cursor-pointer">
-                        <option value="gemini">Google Gemini (Mặc định - Nhanh, Miễn phí)</option>
-                        <option value="openai_compatible">Chuẩn OpenAI / DeepSeek / Custom (/v1/chat/completions)</option>
+                        <option value="gemini">XAI247 Proxy (Mặc định trên máy chủ - gpt-6-luna)</option>
+                        <option value="openai_compatible">Chuẩn OpenAI / XAI247 / DeepSeek (/v1/chat/completions)</option>
                     </select>
                 </div>
 
@@ -1801,24 +1801,24 @@ Giải thích: Hà Nội là thủ đô của nước CHXHCN Việt Nam." class=
                         <label for="ai-base-url-input" class="block font-semibold text-slate-300 mb-1">
                             Endpoint / Base URL:
                         </label>
-                        <input type="text" id="ai-base-url-input" placeholder="https://api.openai.com/v1 hoặc https://api.deepseek.com/v1" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 placeholder-slate-500 outline-none font-mono text-[11px] focus:border-blue-500 transition">
+                        <input type="text" id="ai-base-url-input" placeholder="https://xai247.xyz/v1 hoặc https://api.openai.com/v1" class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 placeholder-slate-500 outline-none font-mono text-[11px] focus:border-blue-500 transition">
                         <p class="text-[10px] text-slate-400 mt-0.5">Tự động nhận diện và ghép <code>/v1/chat/completions</code></p>
                     </div>
                     <div>
                         <label for="ai-custom-model-input" class="block font-semibold text-slate-300 mb-1">Tên Model:</label>
-                        <input type="text" id="ai-custom-model-input" placeholder="Ví dụ: gpt-4o-mini, deepseek-chat, llama-3.3-70b..." class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 placeholder-slate-500 outline-none font-mono text-[11px] focus:border-blue-500 transition">
+                        <input type="text" id="ai-custom-model-input" placeholder="Ví dụ: gpt-6-luna, deepseek-v4.1-flash-1017, gpt-6.1-sol..." class="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-slate-100 placeholder-slate-500 outline-none font-mono text-[11px] focus:border-blue-500 transition">
                     </div>
                 </div>
 
                 <!-- Ô NHẬP API KEY -->
                 <div>
                     <div class="block font-semibold text-slate-300 mb-1 flex items-center justify-between">
-                        <label id="ai-key-label" for="gemini-api-key-input">API Key:</label>
-                        <a id="ai-key-link" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer" class="text-sky-400 hover:text-sky-300 underline font-normal flex items-center gap-1">
-                            Lấy key miễn phí <i class="fa-solid fa-arrow-up-right-from-square text-[9px]"></i>
+                        <label id="ai-key-label" for="gemini-api-key-input">API Key (XAI247 / Server Env):</label>
+                        <a id="ai-key-link" href="https://xai247.xyz" target="_blank" rel="noopener noreferrer" class="text-sky-400 hover:text-sky-300 underline font-normal flex items-center gap-1">
+                            Quản lý XAI247 <i class="fa-solid fa-arrow-up-right-from-square text-[9px]"></i>
                         </a>
                     </div>
-                    <input type="password" id="gemini-api-key-input" form="ai-settings-form" autocomplete="off" placeholder="Dán mã API Key tại đây..." class="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-slate-100 placeholder-slate-500 outline-none font-mono text-xs focus:border-blue-500 transition">
+                    <input type="password" id="gemini-api-key-input" form="ai-settings-form" autocomplete="off" placeholder="Dán mã XAI247 API Key (sk-...) hoặc cấu hình XAI247_API_KEY trên Vercel..." class="w-full px-3.5 py-2.5 bg-slate-900 border border-slate-700 rounded-xl text-slate-100 placeholder-slate-500 outline-none font-mono text-xs focus:border-blue-500 transition">
                 </div>
 
                 <div class="p-3 rounded-xl bg-blue-500/10 border border-blue-500/20 text-[11px] text-blue-200 space-y-1">

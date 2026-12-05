@@ -2436,6 +2436,7 @@ class QuizApp {
             this.clientIp = cachedIp;
         } else {
             const endpoints = [
+                '/api/client-ip',
                 'https://api4.ipify.org?format=json',
                 'https://api.ipify.org?format=json',
                 'https://ipapi.co/json/'
@@ -5679,7 +5680,7 @@ class QuizApp {
     }
 
     async getAvailableGeminiModels() {
-        return ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest'];
+        return ['gpt-6-luna'];
     }
 
     async openAiSettingsModal() {
@@ -5836,9 +5837,7 @@ Trả về đúng 3 mục: Vì sao đúng; Bẫy cần tránh (nếu có); Mẹo
 
         try {
             const candidateModels = await this.getAvailableGeminiModels();
-            const clientApiKey = await this.loadGlobalGeminiApiKey();
             const reqHeaders = { 'Content-Type': 'application/json' };
-            if (clientApiKey) reqHeaders['x-gemini-api-key'] = clientApiKey;
 
             let res = null;
             let lastErrMsg = "";
@@ -5846,7 +5845,7 @@ Trả về đúng 3 mục: Vì sao đúng; Bẫy cần tránh (nếu có); Mẹo
             for (const model of candidateModels) {
                 try {
                     const controller = new AbortController();
-                    const timeoutId = setTimeout(() => controller.abort(), 20000);
+                    const timeoutId = setTimeout(() => controller.abort(), 30000);
                     const startedAt = performance.now();
                     let callResp;
                     try {
@@ -5864,7 +5863,7 @@ Trả về đúng 3 mục: Vì sao đúng; Bẫy cần tránh (nếu có); Mẹo
                     } finally {
                         clearTimeout(timeoutId);
                     }
-                    console.debug('[QuizMaster AI] Gemini proxy timing:', { model, elapsedMs: Math.round(performance.now() - startedAt), status: callResp?.status || 'network-error' });
+                    console.debug('[QuizMaster AI] XAI247 proxy timing:', { model, elapsedMs: Math.round(performance.now() - startedAt), status: callResp?.status || 'network-error' });
 
                     if (callResp.ok) {
                         res = callResp;
@@ -5872,7 +5871,7 @@ Trả về đúng 3 mục: Vì sao đúng; Bẫy cần tránh (nếu có); Mẹo
                     } else {
                         const errData = await callResp.json().catch(() => ({}));
                         lastErrMsg = errData?.error?.message || errData?.error || `Lỗi HTTP ${callResp.status} (${model})`;
-                        console.debug('[QuizMaster AI] Gemini proxy diagnostic:', { model, status: callResp.status, message: lastErrMsg, isAdmin: this.isAdminAuthenticated, currentIp: this.clientIp });
+                        console.debug('[QuizMaster AI] XAI247 proxy diagnostic:', { model, status: callResp.status, message: lastErrMsg, isAdmin: this.isAdminAuthenticated, currentIp: this.clientIp });
                         console.warn(`[QuizMaster AI] Model ${model} gặp lỗi (${callResp.status}):`, lastErrMsg);
 
                         if (callResp.status === 401 || callResp.status === 403) {
@@ -5883,14 +5882,14 @@ Trả về đúng 3 mục: Vì sao đúng; Bẫy cần tránh (nếu có); Mẹo
                         continue;
                     }
                 } catch (netErr) {
-                    lastErrMsg = netErr.name === 'AbortError' ? `Model ${model} phản hồi quá 20 giây.` : netErr.message;
+                    lastErrMsg = netErr.name === 'AbortError' ? `Model ${model} phản hồi quá 30 giây.` : netErr.message;
                     console.warn(`[QuizMaster AI] Lỗi mạng khi gọi ${model}:`, netErr);
                 }
             }
 
             if (!res || !res.ok) {
                 const quota = /quota exceeded|resource_exhausted|rate limit|free tier/i.test(lastErrMsg);
-                throw new Error(quota ? 'Model Gemini đã thử đang hết quota hoặc bị giới hạn tốc độ.' : (lastErrMsg || "Không thể kết nối đến máy chủ Trợ lý AI (/api/gemini)."));
+                throw new Error(quota ? 'Model AI (XAI247) đã thử đang hết quota hoặc bị giới hạn tốc độ.' : (lastErrMsg || "Không thể kết nối đến máy chủ Trợ lý AI (/api/gemini)."));
             }
 
             const data = await res.json();
@@ -5908,7 +5907,7 @@ Trả về đúng 3 mục: Vì sao đúng; Bẫy cần tránh (nếu có); Mẹo
                 <div class="flex items-center justify-between pb-2 mb-2 border-b border-blue-500/30">
                     <div class="flex items-center gap-2">
                         <i class="fa-solid fa-lightbulb text-amber-300"></i>
-                        <span class="font-heading font-bold text-white text-xs">Lời Giải Thích Chi Tiết Từ Trợ Lý AI (Gemini)</span>
+                        <span class="font-heading font-bold text-white text-xs">Lời Giải Thích Chi Tiết Từ Trợ Lý AI (XAI247)</span>
                     </div>
                     <button onclick="app.copyAiText(this)" class="px-2 py-0.5 rounded-lg bg-blue-600/30 hover:bg-blue-600 text-blue-200 hover:text-white text-[10px] font-semibold transition cursor-pointer flex items-center gap-1">
                         <i class="fa-regular fa-copy"></i> Sao chép
@@ -5927,7 +5926,7 @@ Trả về đúng 3 mục: Vì sao đúng; Bẫy cần tránh (nếu có); Mẹo
                 <div class="p-3 rounded-xl bg-rose-950/40 border border-rose-500/40 text-rose-300 text-xs space-y-1">
                     <p class="font-bold flex items-center gap-1.5"><i class="fa-solid fa-triangle-exclamation"></i> Không thể tải lời giải thích AI:</p>
                     <p class="text-[11px]">${this.escapeHtml(err?.message || 'Lỗi không xác định')}</p>
-                    <p class="text-[10px] text-slate-400">Mẹo: Kiểm tra lại API Key trong nút [Cài API Key] hoặc mạng Internet.</p>
+                    <p class="text-[10px] text-slate-400">Mẹo: Kiểm tra lại biến môi trường XAI247_API_KEY trên máy chủ hoặc mạng Internet.</p>
                 </div>
             `;
             targetDiv.classList.add('is-open');
