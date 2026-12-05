@@ -206,3 +206,52 @@ test('GEMINI_API_KEY starting with sk- routes automatically to XAI247', async ()
     global.fetch = originalFetch;
   }
 });
+
+test('XAI247 accepts long Admin AI systemInstruction (15000 chars) and rejects >64000 chars', async () => {
+  const originalFetch = global.fetch;
+  let capturedSystemLength = 0;
+  global.fetch = async (url, options) => {
+    const body = JSON.parse(options.body);
+    capturedSystemLength = body.messages[0].content.length;
+    return {
+      ok: true,
+      json: async () => ({ choices: [{ message: { content: 'admin ok' } }], usage: { total_tokens: 25 } })
+    };
+  };
+  try {
+    const okRes = mockResponse();
+    await geminiHandler({
+      method: 'POST',
+      headers: { origin: 'https://quiz.test', 'content-length': '0', 'cf-connecting-ip': `admin-ok-${Date.now()}` },
+      body: {
+        model: 'gpt-6-luna',
+        systemInstruction: 'x'.repeat(15000),
+        contents: [{ role: 'user', parts: [{ text: 'hello' }] }]
+      }
+    }, okRes, {
+      ALLOWED_ORIGINS: 'https://quiz.test',
+      XAI247_API_KEY: 'sk-xai-mock-key'
+    });
+    assert.equal(okRes.statusCode, 200);
+    assert.equal(capturedSystemLength, 15000);
+    assert.equal(okRes.body.text, 'admin ok');
+
+    const tooLongRes = mockResponse();
+    await geminiHandler({
+      method: 'POST',
+      headers: { origin: 'https://quiz.test', 'content-length': '0', 'cf-connecting-ip': `admin-long-${Date.now()}` },
+      body: {
+        model: 'gpt-6-luna',
+        systemInstruction: 'y'.repeat(65000),
+        contents: [{ role: 'user', parts: [{ text: 'hello' }] }]
+      }
+    }, tooLongRes, {
+      ALLOWED_ORIGINS: 'https://quiz.test',
+      XAI247_API_KEY: 'sk-xai-mock-key'
+    });
+    assert.equal(tooLongRes.statusCode, 413);
+    assert.equal(tooLongRes.body.error, 'System instruction is too long.');
+  } finally {
+    global.fetch = originalFetch;
+  }
+});

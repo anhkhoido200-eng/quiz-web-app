@@ -8436,7 +8436,21 @@
             '- force_submit: {"allUnfinished":true} (ép nộp tất cả học sinh chưa nộp bài, tự động trừ chủ web "Đứa con của thời đại") HOẶC {"name":"Tên học sinh","deviceCode":"QM-XXXXXX","loginId":"..."} (ép nộp 1 học sinh cụ thể). Khi Admin nói "ép nộp", "thu bài", "chốt điểm những đứa chưa nộp", BẮT BUỘC dùng lệnh force_submit này!',
             '',
             'LIVE_ADMIN_CONTEXT_JSON:',
-            JSON.stringify(buildAdminAiContextSnapshot())
+            (() => {
+                const MAX_CONTEXT_JSON_CHARS = 52000;
+                const snapshot = buildAdminAiContextSnapshot();
+                let serialized = JSON.stringify(snapshot);
+                if (serialized.length <= MAX_CONTEXT_JSON_CHARS) return serialized;
+                const trimmed = {
+                    ...snapshot,
+                    students: Array.isArray(snapshot.students)
+                        ? snapshot.students.slice(0, 40).map(({ recentAttempts, ...rest }) => rest)
+                        : []
+                };
+                serialized = JSON.stringify(trimmed);
+                if (serialized.length <= MAX_CONTEXT_JSON_CHARS) return serialized;
+                return `${serialized.slice(0, MAX_CONTEXT_JSON_CHARS - 20)}...(truncated)`;
+            })()
         ].join('\n');
     }
 
