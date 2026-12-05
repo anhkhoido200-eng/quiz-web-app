@@ -380,11 +380,12 @@ window.AdminAccess.configure = function (context) {
         storeAdminSession(auth);
         const row = await systemRow(SYSTEM.admin, adminToken);
         const config = JSON.parse(row?.score_summary || '{}');
+        if (!state.clientIp) state.clientIp = await getClientIp();
+        const myDev = String(state.deviceCode || '').trim().toUpperCase();
+        const now = new Date().toISOString();
         if (!hasAdminConfig(config)) {
-            if (!state.clientIp) state.clientIp = await getClientIp();
-            if (!state.clientIp || !state.deviceCode) return notify('Không xác định được IP hoặc mã thiết bị.', true);
-            const now = new Date().toISOString();
-            const payload = { masterIp: state.clientIp, masterDeviceCode: state.deviceCode, allowedIps: [{ ip: state.clientIp, deviceCode: state.deviceCode, name: 'Thiết bị Master', addedAt: now, isMaster: true }] };
+            if (!state.clientIp || !myDev) return notify('Không xác định được IP hoặc mã thiết bị.', true);
+            const payload = { masterIp: state.clientIp, masterDeviceCode: myDev, allowedIps: [{ ip: state.clientIp, deviceCode: myDev, token: `${state.clientIp}-${myDev}`, rawCode: myDev, name: 'Thiết bị Master', addedAt: now, isMaster: true }] };
             const record = { id: SYSTEM.admin, player_name: '__ADMIN_IPS_CONFIG__', ip_address: 'SYSTEM', device_info: 'PASSWORDLESS_AUTH', status: 'ACTIVE', score_summary: JSON.stringify(payload), last_active: now };
             const { error } = await state.client.rpc('admin_manage_config', {
                 p_admin_token: adminToken,
@@ -393,6 +394,35 @@ window.AdminAccess.configure = function (context) {
                 p_payload: record
             });
             if (error) throw error;
+        } else if (myDev) {
+            const existingList = Array.isArray(config.allowedIps)
+                ? config.allowedIps
+                : (Array.isArray(config.ips) ? config.ips.map((ip) => ({ ip, name: 'Admin' })) : []);
+            const alreadySaved = String(config.masterDeviceCode || '').trim().toUpperCase() === myDev || existingList.some((entry) => {
+                if (!entry) return false;
+                if (typeof entry === 'string') {
+                    const up = entry.trim().toUpperCase();
+                    return up === myDev || up.endsWith('-' + myDev);
+                }
+                const entryDev = String(entry.deviceCode || entry.rawCode || '').trim().toUpperCase();
+                const entryTok = String(entry.token || '').trim().toUpperCase();
+                return entryDev === myDev || entryTok === myDev || entryTok.endsWith('-' + myDev);
+            });
+            if (!alreadySaved) {
+                const combinedToken = state.clientIp ? `${state.clientIp}-${myDev}` : myDev;
+                const nextList = [
+                    ...existingList,
+                    { ip: state.clientIp || '', deviceCode: myDev, token: combinedToken, rawCode: myDev, name: 'Thiết bị Admin (Master)', addedAt: now }
+                ];
+                const nextPayload = { ...config, allowedIps: nextList };
+                const record = { id: SYSTEM.admin, player_name: '__ADMIN_IPS_CONFIG__', ip_address: 'SYSTEM', device_info: 'PASSWORDLESS_AUTH', status: 'ACTIVE', score_summary: JSON.stringify(nextPayload), last_active: now };
+                await state.client.rpc('admin_manage_config', {
+                    p_admin_token: adminToken,
+                    p_action: 'set',
+                    p_record_id: SYSTEM.admin,
+                    p_payload: record
+                }).catch((err) => warn('auto-save master admin device', err));
+            }
         }
         window.location.reload();
     }

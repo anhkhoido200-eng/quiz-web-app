@@ -3135,7 +3135,7 @@
         const aiHeading = document.querySelector('.ai-config-panel h2');
         const aiDescription = document.querySelector('.ai-config-panel .muted-copy');
         if (aiHeading) aiHeading.textContent = 'Cấu hình giải thích bài tập (Proxy)';
-        if (aiDescription) aiDescription.textContent = 'Dán Gemini API Key để lưu lên Supabase Cloud cho toàn hệ thống, hoặc cấu hình biến môi trường GEMINI_API_KEY trên máy chủ.';
+        if (aiDescription) aiDescription.textContent = 'Cấu hình biến môi trường XAI247_API_KEY trên Cloudflare Workers, hoặc dán key dự phòng bên dưới để lưu lên Supabase Cloud.';
         const quickImport = $('quick-import');
         if (quickImport) {
             const title = quickImport.querySelector('b');
@@ -7872,6 +7872,13 @@
         const formatInline = (str) => str
             .replace(/`([^`]+)`/g, '<code>$1</code>')
             .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+        const parseTableRow = (rowLine) => rowLine
+            .trim()
+            .replace(/^\|/, '')
+            .replace(/\|$/, '')
+            .split('|')
+            .map((cell) => cell.trim());
+        const isSeparatorRow = (rowLine) => /^\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?$/.test(rowLine.trim());
         const lines = escaped.split(/\r?\n/);
         let html = '';
         let listType = '';
@@ -7881,7 +7888,25 @@
                 listType = '';
             }
         };
-        lines.forEach((line) => {
+        for (let idx = 0; idx < lines.length; idx += 1) {
+            const line = lines[idx];
+            if (line.includes('|') && idx + 1 < lines.length && isSeparatorRow(lines[idx + 1])) {
+                closeList();
+                const headers = parseTableRow(line);
+                idx += 2;
+                const bodyRows = [];
+                while (idx < lines.length && lines[idx].trim().startsWith('|') && !isSeparatorRow(lines[idx])) {
+                    bodyRows.push(parseTableRow(lines[idx]));
+                    idx += 1;
+                }
+                idx -= 1;
+                html += '<div class="ai-md-table-wrap" style="overflow-x:auto;margin:8px 0;"><table style="width:100%;border-collapse:collapse;font-size:12px;"><thead><tr>'
+                    + headers.map((h) => `<th style="text-align:left;padding:6px 8px;border-bottom:1px solid var(--border);font-weight:700;">${formatInline(h)}</th>`).join('')
+                    + '</tr></thead><tbody>'
+                    + bodyRows.map((cells) => '<tr>' + headers.map((_, cIdx) => `<td style="padding:6px 8px;border-bottom:1px solid var(--border);">${formatInline(cells[cIdx] || '')}</td>`).join('') + '</tr>').join('')
+                    + '</tbody></table></div>';
+                continue;
+            }
             const bullet = line.match(/^\s*[-*•]\s+(.+)/);
             const ordered = line.match(/^\s*\d+\.\s+(.+)/);
             const heading = line.match(/^\s*#{1,4}\s+(.+)/);
@@ -7901,7 +7926,7 @@
                     html += `<p>${formatInline(line)}</p>`;
                 }
             }
-        });
+        }
         closeList();
         return html || `<p>${formatInline(escaped)}</p>`;
     }

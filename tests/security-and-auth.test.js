@@ -100,3 +100,20 @@ test('public_get_leaderboard_entries ẩn IP/session_id/__DETAIL__ và không c�
   }
 });
 
+test('bootstrapAdmin tự lưu mã máy mới khi đã có cấu hình cũ và renderAdminAiMarkdown dựng bảng HTML an toàn', () => {
+  const latestAccess = fs.readFileSync(path.join(root, 'assets', 'js', 'admin-access.js'), 'utf8');
+  assert.match(latestAccess, /Thiết bị Admin \(Master\)/);
+
+  const adminSrc = fs.readFileSync(path.join(root, 'assets', 'js', 'admin.js'), 'utf8');
+  const fnStart = adminSrc.indexOf('    function renderAdminAiMarkdown(text) {');
+  const fnEnd = adminSrc.indexOf('    async function aiSetRequireRename', fnStart);
+  assert.ok(fnStart >= 0 && fnEnd > fnStart, 'thiếu renderAdminAiMarkdown');
+  const esc = (v) => String(v ?? '').replace(/&(?!(?:amp|lt|gt|quot|#39|#x27);)|[<>'"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[ch]));
+  const renderAdminAiMarkdown = new Function('esc', `return (${adminSrc.slice(fnStart, fnEnd).trim()})`)(esc);
+  const html = renderAdminAiMarkdown('| Học sinh | Điểm |\n|---|---|\n| **Khôi** `<img onerror=1>` | 9.0 |');
+  assert.match(html, /<table[\s>]/);
+  assert.match(html, /<th[^>]*>Học sinh<\/th>/);
+  assert.match(html, /<strong>Khôi<\/strong>/);
+  assert.equal(html.includes('<img'), false);
+});
+
